@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Aggregator POM for the "Payload Filter" demo.
+
+  Modules
+  =======
+  payload-filter-core               Pure-Java filtering engine (SpEL + SNS filter-policy compiler).
+                                    Shared by the micro-integration and by the test harness so that
+                                    both sides use exactly the same flow definitions.
+  payload-filter-micro-integration  The Solace Micro-Integration (built on the Solace MDK framework)
+                                    that consumes source topics, applies the per-flow SpEL filter and
+                                    republishes matching events to a "filtered" topic.
+  payload-filter-test-harness       Provisioning + load/correctness test harness (1,000 msg/s target).
+
+  Build everything:   mvn clean package
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.solace.demo.payloadfilter</groupId>
+  <artifactId>payload-filter-demo</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Solace Payload Filter Demo (SNS/SQS filter-policy parity)</name>
+
+  <modules>
+    <module>payload-filter-core</module>
+    <module>payload-filter-micro-integration</module>
+    <module>payload-filter-test-harness</module>
+  </modules>
+</project>

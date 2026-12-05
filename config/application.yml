@@ -1,0 +1,42 @@
+# ==================================================================================================
+#  Payload Filter Micro-Integration: EXTERNAL (operator) configuration.
+#
+#  Spring Boot loads ./config/application.yml automatically when the micro-integration is started
+#  from the project root (scripts/run-mi.cmd | scripts/run-mi.sh). It overrides the internal
+#  application.yml packaged in the JAR.
+#
+#  The broker connection and the business flows live in their own files because the test harness
+#  uses them too:
+# ==================================================================================================
+spring:
+  config:
+    import:
+      - "optional:file:./config/solace-broker.yml"        # broker host / VPN / credentials
+      - "optional:file:./config/payload-filter-flows.yml" # business flows (topics, queues, filters)
+
+# HTTP port for actuator (/actuator/health, /actuator/payloadfilters, /actuator/workflows, ...).
+server:
+  port: 8090
+
+solace:
+  connector:
+    # Actuator security of the MDK framework. Disabled for the demo so the endpoints can be read
+    # without credentials. Enable it (and configure users) for real deployments.
+    security:
+      enabled: false
+  # JCSMP tuning (publish window, TCP buffers) lives in solace-broker.yml under solace.java.api-properties.
+
+management:
+  endpoint:
+    env:
+      show-values: ALWAYS   # required to read the env endpoint when security is disabled
+
+payload-filter:
+  runtime:
+    stats-log-interval: 10s
+
+logging:
+  level:
+    com.solace.demo.payloadfilter: INFO
+    # DEBUG = one MATCH / NO MATCH line per message per flow (use only at low rates).
+    payload-filter.decisions: INFO

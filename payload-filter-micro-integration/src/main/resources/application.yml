@@ -1,0 +1,45 @@
+# ==================================================================================================
+#  INTERNAL CONFIGURATION, packaged inside the micro-integration JAR.
+#  For micro-integration developers only. Operators configure the broker and business flows in the
+#  external files under ./config (see config/application.yml), which override anything here.
+# ==================================================================================================
+
+spring:
+  application:
+    name: payload-filter-micro-integration
+
+solace:
+  connector:
+    default:
+      workflow:
+        # Required by the MDK development guide: message transforms must always be enabled.
+        # No transform expressions are configured, so payloads pass through untouched and the
+        # payload filter (a producer interceptor) sees the original message body.
+        transform:
+          enabled: true
+    # NOTE: no workflows are declared here. They are generated from payload-filter.flows[*]
+    # by FlowBindingsEnvironmentPostProcessor (one workflow per business flow).
+
+payload-filter:
+  runtime:
+    # Interval of the per-flow statistics log line (0s disables it).
+    stats-log-interval: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # MDK default set + the payload filter endpoint.
+        include: "health,metrics,loggers,logfile,channels,env,workflows,leaderelection,bindings,info,payloadfilters"
+  endpoint:
+    health:
+      show-components: always
+      show-details: always
+
+logging:
+  level:
+    com.solace.demo.payloadfilter: INFO
+    # Set to DEBUG to log every MATCH / NO MATCH decision (verbose: one line per message per flow).
+    payload-filter.decisions: INFO
+    com.solace.connector.core: WARN
+    com.solace.spring.cloud.stream.binder: WARN

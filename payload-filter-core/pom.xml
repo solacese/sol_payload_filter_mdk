@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  payload-filter-core
+  ===================
+  A small, dependency-light library that contains:
+
+   * The flow configuration model (FlowDefinition / FilterDefinition / PayloadFilterConfig) that is
+     bound from YAML by both the micro-integration and the test harness.
+   * The SpEL evaluation engine (SpelPayloadFilter + FilterMessage root object) that offers
+     SNS-equivalent operators: exact match, anything-but, prefix, suffix, equals-ignore-case,
+     wildcard, numeric ranges, exists, cidr.
+   * An SNS filter-policy -> SpEL compiler (SnsFilterPolicyCompiler) so existing SNS subscription
+     filter policies can be copied verbatim into the Solace configuration.
+
+  The parent is the Spring Boot starter parent purely for dependency management, so that the library
+  uses the same Spring Framework / Jackson versions as the MDK-based micro-integration (Boot 4.1.x).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.1.2</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.solace.demo.payloadfilter</groupId>
+  <artifactId>payload-filter-core</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <name>Payload Filter :: Core (SpEL engine + SNS policy compiler)</name>
+
+  <properties>
+    <java.version>21</java.version>
+  </properties>
+
+  <dependencies>
+    <!-- Spring Expression Language: the filter language used by every business flow -->
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-expression</artifactId>
+    </dependency>
+    <!-- JSON parsing of message bodies and SNS filter policies (Jackson 3, same as Spring Boot 4) -->
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

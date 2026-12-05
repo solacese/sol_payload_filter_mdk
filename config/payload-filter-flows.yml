@@ -1,0 +1,262 @@
+# ==================================================================================================
+#  BUSINESS FLOWS: the Solace equivalent of "SQS queue subscribed to an SNS topic with a
+#  payload-based filter policy".
+#
+#  Read by:
+#    * the Payload Filter Micro-Integration  -> one MDK workflow per flow
+#        source-topics --(subscription)--> input queue --> [filter] --> output-topic
+#    * the test harness                       -> provisions consumer-queues, computes the expected
+#                                                deliveries and verifies them
+#
+#  To add or change a filter, edit this file and restart the micro-integration.
+#  Publishers are never touched: they keep publishing to the same source topics and do not add any
+#  filtering attributes (no topic levels, no headers).
+#
+#  Each flow:
+#    id               unique id (used for the input queue name, workflow name, metrics, logs)
+#    owner            consuming team (informational)
+#    source-topics    Solace topic subscriptions feeding the flow's input queue (wildcards OK)
+#    output-topic     topic that receives ONLY the matching messages
+#    filter           exactly one of:
+#                       sns-policy: an SNS FilterPolicy (MessageBody scope) copied verbatim from AWS;
+#                                   it is compiled to SpEL at start-up (the result is logged)
+#                       spel:       a Spring Expression Language boolean expression
+#                                   (operator reference: docs/03-filter-reference.md)
+#    consumer-queues  the SQS-equivalent queues subscribing to output-topic (one or many = fan-out)
+#    on-error         DROP (default, SNS behaviour) | PASS | FAIL : what to do with non-JSON bodies
+#    enabled          true/false
+#
+#  Source topics used by the demo publishers (see docs/02-sns-sqs-mapping.md):
+#    psm/payments/platform-authorizations/v1   psm-payments     "PlatformAuthorizations" SNS topic
+#    psm/accounts/status-changes/v1            psm-accounts     "AccountStatusChanges"   SNS topic
+#    psm/transactions/transactions/v1          psm-transactions "Transactions"           SNS topic
+#    psm/rules/availables/v1                   psm-rules        "Availables"             SNS topic
+#    psm/instantpay/{fps|bacs|sepa}/v1         psm-instantpay   "FPS" / "BACS" / "SEPA"  SNS topics
+# ==================================================================================================
+payload-filter:
+
+  defaults:
+    # Input queue of each flow = prefix + flow id (overridable per flow with 'input-queue').
+    input-queue-prefix: "pf.in."
+    # The MI creates its input queues and adds the source-topic subscriptions at start-up.
+    # Set to false if queues are pre-provisioned by operations (SEMP/Terraform).
+    provision-input-queues: true
+    # DROP = a non-JSON body "does not match" (same as SNS). PASS = publish anyway. FAIL = NACK/redeliver.
+    on-error: DROP
+    # Adds the user property pf_flow_id=<flow id> to every republished message (payload untouched).
+    add-flow-header: true
+    # MDK async workflow mode + back-pressure. Needed for 1,000+ msg/s against a cloud broker.
+    publish-async: true
+    back-pressure-threshold: 2000
+    consumer-concurrency: 1
+
+  flows:
+
+    # ------------------------------------------------------------------------------------------
+    # psm-cashmgt (8 filters on PlatformAuthorizations in production; 2 shown here)
+    # ------------------------------------------------------------------------------------------
+
+    # The earmark flow, copied VERBATIM from the SNS subscription filter policy.
+    - id: cashmgt-earmark-cash-out
+      owner: psm-cashmgt
+      description: Approved CASH_OUT authorizations that carry a corporate earmark.
+      source-topics:
+        - "psm/payments/platform-authorizations/>"
+      output-topic: "psm/filtered/psm-cashmgt/earmark-cash-out/v1"
+      filter:
+        sns-policy: |
+          {
+            "event_type": ["platform-authorization"],
+            "data": {
+              "category": ["AUTHORIZATION"],
+              "operation": ["CASH_OUT"],
+              "response_code": ["00"],
+              "metadata": {
+                "corporate_metadata": {
+                  "earmark_id": [{ "exists": true }]
+                }
+              }
+            }
+          }
+      consumer-queues:
+        - "psm-cashmgt.earmark-cash-out"
+
+    # Same source topic, written directly in SpEL. "anything-but" on a nested field.
+    - id: cashmgt-declined-cash-out
+      owner: psm-cashmgt
+      description: Declined (response_code != 00) CASH_OUT authorizations.
+      source-topics:
+        - "psm/payments/platform-authorizations/>"
+      output-topic: "psm/filtered/psm-cashmgt/declined-cash-out/v1"
+      filter:
+        spel: >
+          anyOf('event_type', 'platform-authorization')
+          and anyOf('data.category', 'AUTHORIZATION')
+          and anyOf('data.operation', 'CASH_OUT')
+          and anythingBut('data.response_code', '00')
+      consumer-queues:
+        - "psm-cashmgt.declined-cash-out"
+
+    # ------------------------------------------------------------------------------------------
+    # psm-banking (22 filters on 10 topics in production; 2 shown here)
+    # ------------------------------------------------------------------------------------------
+
+    # InterestBearingAccountAuthorizationRegistration:
+    #   PlatformAuthorizations where data.processing_code = 110300 and data.category = AUTHORIZATION
+    - id: banking-interest-bearing-account-authorization-registration
+      owner: psm-banking
+      description: Authorizations on interest-bearing accounts (processing code 110300).
+      source-topics:
+        - "psm/payments/platform-authorizations/>"
+      output-topic: "psm/filtered/psm-banking/interest-bearing-account-authorization-registration/v1"
+      filter:
+        sns-policy: |
+          {
+            "data": {
+              "processing_code": ["110300"],
+              "category": ["AUTHORIZATION"]
+            }
+          }
+      consumer-queues:
+        - "psm-banking.interest-bearing-account-authorization-registration"
+
+    # AccountOperationsPurge: account status changes where data.new_status.status = PURGE.
+    # SpEL property navigation with the null-safe operator ?. (missing fields evaluate to null).
+    # FAN-OUT: two consumer queues subscribe to the same filtered topic, like two SQS queues on one SNS topic.
+    - id: banking-account-operations-purge
+      owner: psm-banking
+      description: Account status changes to PURGE.
+      source-topics:
+        - "psm/accounts/status-changes/>"
+      output-topic: "psm/filtered/psm-banking/account-operations-purge/v1"
+      filter:
+        spel: "payload.data?.new_status?.status == 'PURGE'"
+      consumer-queues:
+        - "psm-banking.account-operations-purge"
+        - "psm-audit.account-purges"
+
+    # ------------------------------------------------------------------------------------------
+    # psm-creditcycle (16 filters on 9 topics in production; 2 shown here)
+    # ------------------------------------------------------------------------------------------
+
+    # Transactions consumers: booleans + anything-but MIGRATION on data.origin.
+    - id: creditcycle-credit-statement-transactions
+      owner: psm-creditcycle
+      description: Credit transactions that post to the statement, excluding migrated data.
+      source-topics:
+        - "psm/transactions/transactions/>"
+      output-topic: "psm/filtered/psm-creditcycle/credit-statement-transactions/v1"
+      filter:
+        sns-policy: |
+          {
+            "data": {
+              "transaction_type": {
+                "is_credit": [true],
+                "statement_post": [true]
+              },
+              "origin": [{ "anything-but": ["MIGRATION"] }]
+            }
+          }
+      consumer-queues:
+        - "psm-creditcycle.credit-statement-transactions"
+
+    # Numeric range on data.program.program_type_id (SpEL form of {"numeric": [">=", 1, "<=", 3]}).
+    - id: creditcycle-revolving-program-transactions
+      owner: psm-creditcycle
+      description: Transactions of revolving-credit programs (program types 1-3), excluding migrated data.
+      source-topics:
+        - "psm/transactions/transactions/>"
+      output-topic: "psm/filtered/psm-creditcycle/revolving-program-transactions/v1"
+      filter:
+        spel: >
+          numeric('data.program.program_type_id', '>=', 1, '<=', 3)
+          and anythingBut('data.origin', 'MIGRATION')
+      consumer-queues:
+        - "psm-creditcycle.revolving-program-transactions"
+
+    # ------------------------------------------------------------------------------------------
+    # psm-corporate (22 filters on 14 topics in production; 2 shown here)
+    # ------------------------------------------------------------------------------------------
+
+    # BankAvailableBalances: everything from Availables except data.caller = NETWORK-TRANSACTIONS-API.
+    - id: corporate-bank-available-balances
+      owner: psm-corporate
+      description: All available-balance events except those triggered by the network transactions API.
+      source-topics:
+        - "psm/rules/availables/>"
+      output-topic: "psm/filtered/psm-corporate/bank-available-balances/v1"
+      filter:
+        sns-policy: |
+          {
+            "data": {
+              "caller": [{ "anything-but": ["NETWORK-TRANSACTIONS-API"] }]
+            }
+          }
+      consumer-queues:
+        - "psm-corporate.bank-available-balances"
+
+    # 17 of psm-corporate's filters restrict to a list of 10+ org_ids. One of them:
+    - id: corporate-key-accounts-authorizations
+      owner: psm-corporate
+      description: Platform authorizations of the corporate key-account organisations.
+      source-topics:
+        - "psm/payments/platform-authorizations/>"
+      output-topic: "psm/filtered/psm-corporate/key-accounts-authorizations/v1"
+      filter:
+        sns-policy: |
+          {
+            "data": {
+              "org_id": ["ORG-0001", "ORG-0002", "ORG-0003", "ORG-0005", "ORG-0008", "ORG-0013",
+                         "ORG-0021", "ORG-0034", "ORG-0055", "ORG-0089", "ORG-0144", "ORG-0233"]
+            }
+          }
+      consumer-queues:
+        - "psm-corporate.key-accounts-authorizations"
+
+    # ------------------------------------------------------------------------------------------
+    # psm-instantpay (31 filters in production, mostly domain + event_type on BACS/FPS/SEPA; 3 shown)
+    # ------------------------------------------------------------------------------------------
+
+    # SpEL with a prefix match on event_type.
+    - id: instantpay-fps-inbound-payments
+      owner: psm-instantpay
+      description: FPS inbound payments (any payment.received.* event).
+      source-topics:
+        - "psm/instantpay/fps/>"
+      output-topic: "psm/filtered/psm-instantpay/fps-inbound-payments/v1"
+      filter:
+        spel: "anyOf('domain', 'FPS') and prefix('event_type', 'payment.received')"
+      consumer-queues:
+        - "psm-instantpay.fps-inbound-payments"
+
+    - id: instantpay-sepa-failures
+      owner: psm-instantpay
+      description: SEPA payments that failed or were rejected.
+      source-topics:
+        - "psm/instantpay/sepa/>"
+      output-topic: "psm/filtered/psm-instantpay/sepa-failures/v1"
+      filter:
+        sns-policy: |
+          {
+            "domain": ["SEPA"],
+            "event_type": ["payment.failed", "payment.rejected"]
+          }
+      consumer-queues:
+        - "psm-instantpay.sepa-failures"
+
+    # One flow fed by THREE source topics, with logic SNS cannot express in one policy:
+    # a per-scheme numeric threshold (OR of ANDs) written as plain SpEL.
+    - id: instantpay-high-value-payments
+      owner: psm-instantpay
+      description: High-value payments on any scheme (FPS/BACS >= 10,000 GBP, SEPA >= 15,000 EUR).
+      source-topics:
+        - "psm/instantpay/fps/>"
+        - "psm/instantpay/bacs/>"
+        - "psm/instantpay/sepa/>"
+      output-topic: "psm/filtered/psm-instantpay/high-value-payments/v1"
+      filter:
+        spel: >
+          (anyOf('domain', 'FPS', 'BACS') and numeric('data.amount', '>=', 10000))
+          or (anyOf('domain', 'SEPA') and numeric('data.amount', '>=', 15000))
+      consumer-queues:
+        - "psm-instantpay.high-value-payments"

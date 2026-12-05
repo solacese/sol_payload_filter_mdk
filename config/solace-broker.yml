@@ -1,0 +1,37 @@
+# ==================================================================================================
+#  Solace event broker connection: shared by the Payload Filter Micro-Integration AND the test harness.
+#
+#  Both applications import this file (spring.config.import), so the connection is defined once.
+#  Every value can be overridden without editing the file, using environment variables
+#  (SOLACE_HOST, SOLACE_MSG_VPN, SOLACE_USERNAME, SOLACE_PASSWORD) or command-line arguments
+#  (--solace.java.host=...).
+#
+#  Property reference (Solace Java Spring Boot starter, "solace.java.*"):
+#  https://github.com/SolaceProducts/solace-spring-boot/tree/master/solace-spring-boot-starters/solace-java-spring-boot-starter
+#
+#  SECURITY NOTE: the password is kept here in plain text because this is a demo. In real deployments
+#  inject it from a secret store / environment variable (SOLACE_PASSWORD) and remove the default.
+# ==================================================================================================
+solace:
+  java:
+    # HostURI  - tcps:// = TLS. The JVM's default trust store validates the Solace Cloud certificate.
+    host: ${SOLACE_HOST:tcps://mmorenotest02.messaging.solace.cloud:55443}
+    # MessageVPN
+    msg-vpn: ${SOLACE_MSG_VPN:mmoreno_test02}
+    # Username
+    client-username: ${SOLACE_USERNAME:solace-cloud-client}
+    # Password
+    client-password: ${SOLACE_PASSWORD}
+    # Retry forever on initial connect / reconnect (recommended for long-running services).
+    connect-retries: -1
+    reconnect-retries: -1
+    # Low-level JCSMP API properties (keys are passed to JCSMPProperties.fromProperties with a "jcsmp." prefix).
+    api-properties:
+      # Max unconfirmed guaranteed messages in flight per publisher (255 = maximum).
+      pub_ack_window_size: 255
+      # TCP socket buffers. JCSMP defaults to 64 KB, which caps throughput over a WAN link at roughly
+      # buffer / round-trip-time (about 1.5 MB/s, ~1,450 msg/s of 1 KB, to a cloud broker ~45 ms away).
+      # All MI input flows share ONE connection, so the MI needs a bigger window: 4 MB supports
+      # tens of thousands of msg/s at that latency. (Bracket keys keep the dot inside the map key.)
+      "[client_channel_properties.ReceiveBuffer]": 4194304
+      "[client_channel_properties.SendBuffer]": 4194304

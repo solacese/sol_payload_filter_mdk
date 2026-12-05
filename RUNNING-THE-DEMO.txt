@@ -1,0 +1,215 @@
+==============================================================================
+ RUNNING THE DEMO: Solace Payload Filter Micro-Integration (SNS -> SQS style)
+==============================================================================
+
+What you will do
+  1. Build the project (and run the unit tests).
+  2. Start the micro-integration (MI). It creates one input queue per flow and
+     filters messages from the source topics to the filtered topics.
+  3. Use the test harness to validate the filters, publish sample events,
+     and run a 1,000 msg/s load test with exact delivery verification.
+  4. Look at the MI through its actuator endpoints.
+  5. Clean up.
+
+All commands are run from the PROJECT ROOT (the folder holding pom.xml).
+Windows uses scripts\*.cmd. Linux/macOS use scripts/*.sh (same names).
+
+
+------------------------------------------------------------------------------
+ STEP 0. PREREQUISITES
+------------------------------------------------------------------------------
+  - JDK 17 or newer (tested with 21).       Check:  java -version
+  - Maven 3.9 or newer.                     Check:  mvn -version
+  - Network access to a Solace broker (default: Solace Cloud, TLS on port
+    55443). If you are behind a proxy/firewall, make sure tcps://...:55443
+    is reachable.
+  - A Solace broker where the client username can:
+      * connect and publish/subscribe guaranteed (persistent) messages
+      * create queues and topic subscriptions (the MI and harness provision
+        queues themselves via the Solace API)
+  - Free local port 8090 (MI actuator endpoints).
+  - Two terminal windows.
+
+
+------------------------------------------------------------------------------
+ STEP 1. POINT THE DEMO AT YOUR BROKER (optional)
+------------------------------------------------------------------------------
+Connection settings live in config\solace-broker.yml and are shared by the MI
+and the harness. The file already contains a default demo broker, so you can
+skip this step if that broker is still available to you.
+
+To use your own broker, DO NOT edit the file; set environment variables
+before starting either application:
+
+  Windows (cmd):
+    set SOLACE_HOST=tcps://<your-host>.messaging.solace.cloud:55443
+    set SOLACE_MSG_VPN=<your-vpn>
+    set SOLACE_USERNAME=<your-client-username>
+    set SOLACE_PASSWORD=<your-password>
+
+  Linux/macOS:
+    export SOLACE_HOST=tcps://<your-host>.messaging.solace.cloud:55443
+    export SOLACE_MSG_VPN=<your-vpn>
+    export SOLACE_USERNAME=<your-client-username>
+    export SOLACE_PASSWORD=<your-password>
+
+Set them in BOTH terminals (MI terminal and harness terminal), since each
+terminal is a separate process environment.
+Use tcp:// instead of tcps:// for a plain, non-TLS broker (port 55555).
+
+(Security note: the file contains a demo password in plain text. Do not do
+that outside a demo.)
+
+
+------------------------------------------------------------------------------
+ STEP 2. BUILD  (terminal 1)
+------------------------------------------------------------------------------
+    scripts\build.cmd          (Linux/macOS: scripts/build.sh)
+
+This runs the Maven build and the unit tests, and produces:
+    payload-filter-micro-integration\target\payload-filter-micro-integration-1.0.0-SNAPSHOT.jar
+    payload-filter-test-harness\target\payload-filter-test-harness-1.0.0-SNAPSHOT.jar
+
+Expected result: "BUILD SUCCESS". If the tests fail, fix that first. The
+run scripts need these jars.
+
+
+------------------------------------------------------------------------------
+ STEP 3. START THE MICRO-INTEGRATION  (terminal 1, leave it running)
+------------------------------------------------------------------------------
+    scripts\run-mi.cmd         (Linux/macOS: scripts/run-mi.sh)
+
+What it does:
+  - Reads config\application.yml, config\solace-broker.yml and
+    config\payload-filter-flows.yml (so it must run from the project root;
+    the script takes care of that).
+  - Connects to the broker.
+  - Creates the input queues pf.in.<flow-id> with their topic subscriptions.
+  - Starts one MDK workflow per flow.
+  - Prints a table of the flows and their effective filters.
+
+Expected result: the flow table is printed and the log settles with no
+errors. Leave this terminal open.
+
+Quick health check (in a browser or another terminal):
+    http://localhost:8090/actuator/health            -> status UP
+    http://localhost:8090/actuator/workflows         -> one workflow per flow
+    http://localhost:8090/actuator/payloadfilters    -> flows, SpEL, counters
+
+Optional: log every filter decision:
+    scripts\run-mi.cmd --logging.level.payload-filter.decisions=DEBUG
+
+
+------------------------------------------------------------------------------
+ STEP 4. RUN THE TEST HARNESS  (terminal 2)
+------------------------------------------------------------------------------
+Open a second terminal in the project root (set the SOLACE_* variables again
+if you used Step 1). The MI from Step 3 must still be running for modes
+"samples" and "load".
+
+Usage:  scripts\harness.cmd <mode> [--harness.x=y ...]
+
+4a. validate  (offline, no broker needed)
+      scripts\harness.cmd validate
+    Compiles every flow filter and shows the expected match rate per flow.
+    PASS = all filters compile with no errors.
+
+4b. samples  (functional check)
+      scripts\harness.cmd samples
+    Creates the consumer queues, publishes 16 curated PSM events, and
+    explains for each one which queues received it and why.
+    PASS = every event is delivered to exactly the queues expected, and
+    nowhere else.
+
+4c. load  (1,000 msg/s for 60 seconds)
+      scripts\harness.cmd load
+    Publishes at the target rate, checks every single delivery against an
+    oracle (missing / unexpected / duplicate), and measures latency.
+    A report is written to reports\load-<timestamp>.md.
+    PASS = 0 missing, 0 unexpected, 0 duplicates, and a publish rate of at
+    least 97% of target.
+
+    Tune it from the command line:
+      scripts\harness.cmd load --harness.load.rate=500 --harness.load.duration=120s
+      scripts\harness.cmd load --harness.load.rate=2000 --harness.load.duration=30s
+
+    Reference results (for comparison): docs\results\ and docs\05-performance.md
+    Same seed = same event stream, so runs are reproducible
+    (harness.seed in config\harness.yml).
+
+4d. provision  (optional)
+      scripts\harness.cmd provision
+    Only creates the consumer queues and their subscriptions to the filtered
+    topics (the samples and load modes do this automatically).
+
+
+------------------------------------------------------------------------------
+ STEP 5. INSPECT THE MI WHILE/AFTER TESTING
+------------------------------------------------------------------------------
+    http://localhost:8090/actuator/payloadfilters
+        per-flow effective SpEL and live counters: matched, filtered-out,
+        errors. After a load run, "matched" per flow equals what the harness
+        expected.
+    http://localhost:8090/actuator/workflows
+    http://localhost:8090/actuator/health
+
+You can also see the queues (pf.in.* and the consumer queues) and their
+message rates in Solace Cloud's Broker Manager / PubSub+ Manager.
+
+
+------------------------------------------------------------------------------
+ STEP 6. TRY CHANGING A FILTER (optional)
+------------------------------------------------------------------------------
+  1. Stop the MI (Ctrl+C in terminal 1).
+  2. Edit config\payload-filter-flows.yml (change or add a flow; the filter
+     is either an SNS filter policy or a SpEL expression).
+     Reference: docs\03-filter-reference.md and docs\04-configuration.md
+  3. Check offline:   scripts\harness.cmd validate
+  4. Restart the MI:  scripts\run-mi.cmd
+  5. Re-run:          scripts\harness.cmd samples
+
+(New flows or queues need to be known to the harness; it reads the same
+flows file, so "validate" and "samples" pick up your changes automatically.)
+
+
+------------------------------------------------------------------------------
+ STEP 7. CLEAN UP
+------------------------------------------------------------------------------
+  Delete the consumer queues:
+      scripts\harness.cmd cleanup
+  Also delete the MI input queues (pf.in.*) as well:
+      scripts\harness.cmd cleanup --harness.include-input-queues=true
+  Stop the MI: Ctrl+C in terminal 1.
+  (Stop the MI before deleting its input queues.)
+
+
+------------------------------------------------------------------------------
+ TROUBLESHOOTING
+------------------------------------------------------------------------------
+  - "Unable to connect" / timeouts: check SOLACE_HOST/VPN/USERNAME/PASSWORD,
+    TLS port reachability, and that the client username is enabled.
+  - Build fails on Java version: java -version must report 17 or newer, and
+    JAVA_HOME must point to it.
+  - Jar not found when running scripts: run scripts\build.cmd first.
+  - Port 8090 in use: another MI instance is running, or run the MI with
+    --server.port=<other> and the harness with
+    --harness.mi-actuator-url=http://localhost:<other>/actuator
+  - Samples/load report missing or unexpected deliveries: make sure the MI is
+    running and healthy BEFORE starting the harness, and that old messages
+    from earlier runs are not still sitting in the queues (run "cleanup",
+    then repeat).
+  - Load test below target rate: this is often network latency to a cloud
+    broker; see docs\05-performance.md (TCP buffer tuning).
+  - More help: docs\06-operations.md (troubleshooting) and logs\ for earlier
+    sample run logs.
+
+==============================================================================
+ Quick reference (all in order)
+==============================================================================
+   scripts\build.cmd                     terminal 1
+   scripts\run-mi.cmd                    terminal 1 (leave running)
+   scripts\harness.cmd validate          terminal 2
+   scripts\harness.cmd samples           terminal 2
+   scripts\harness.cmd load              terminal 2   -> reports\load-*.md
+   scripts\harness.cmd cleanup           terminal 2
+==============================================================================

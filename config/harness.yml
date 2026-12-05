@@ -1,0 +1,59 @@
+# ==================================================================================================
+#  TEST HARNESS configuration (payload-filter-test-harness).
+#
+#  Run from the project root (scripts/harness.cmd | scripts/harness.sh), choosing a mode:
+#
+#    validate   offline: compile all flow filters, show expected selectivity per flow
+#    provision  create the consumer queues (SQS equivalents) + subscriptions to the filtered topics
+#    samples    publish ~16 curated PSM events and show which queues received each one
+#    load       sustained load test (default 1,000 msg/s for 60 s) with exact verification + latency
+#    cleanup    delete the consumer queues (add --harness.include-input-queues=true for MI input queues)
+#
+#  Every value can be overridden on the command line, e.g.
+#    scripts/harness.cmd load --harness.load.rate=500 --harness.load.duration=120s
+# ==================================================================================================
+spring:
+  config:
+    import:
+      - "optional:file:./config/solace-broker.yml"        # same broker as the micro-integration
+      - "optional:file:./config/payload-filter-flows.yml" # same business flows as the micro-integration
+
+harness:
+  mode: load
+  # Same seed = same generated event stream (reproducible runs).
+  seed: 20261130
+  # TEXT = Solace TextMessage, BYTES = BytesMessage. The MI handles both.
+  message-type: TEXT
+  report-dir: ./reports
+  # Used to add the micro-integration's own counters to the report (best effort).
+  mi-actuator-url: http://localhost:8090/actuator
+  # Only needed if the MI runs with payload-filter.defaults.provision-input-queues=false.
+  include-input-queues: false
+
+  load:
+    # Target publish rate on the source topics (all topics together).
+    rate: 1000
+    duration: 60s
+    # After publishing stops, wait at most this long for all expected deliveries.
+    drain-timeout: 60s
+    # 0.1% of messages are deliberately NOT JSON, to exercise on-error=DROP (SNS behaviour).
+    invalid-json-ratio: 0.001
+    # PASS requires at least 97% of the target rate.
+    min-rate-ratio: 0.97
+
+  # Relative weights of the source event types (the "SNS topics" of the PSM producers).
+  traffic-mix:
+    platform-authorizations: 40   # psm/payments/platform-authorizations/v1  -> 4 flows subscribe
+    account-status-changes: 10    # psm/accounts/status-changes/v1           -> 1 flow
+    transactions: 25              # psm/transactions/transactions/v1         -> 2 flows
+    availables: 15                # psm/rules/availables/v1                  -> 1 flow
+    instantpay-fps: 4             # psm/instantpay/fps/v1                    -> 2 flows
+    instantpay-bacs: 3            # psm/instantpay/bacs/v1                   -> 1 flow
+    instantpay-sepa: 3            # psm/instantpay/sepa/v1                   -> 2 flows
+
+logging:
+  level:
+    root: WARN
+    com.solace.demo.payloadfilter: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %msg%n"

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  payload-filter-micro-integration
+  ================================
+  A Solace -> Solace Micro-Integration built with the Solace Micro-Integration Development Kit (MDK)
+  https://github.com/SolaceProducts/solace-micro-integration-mdk
+
+  It replicates "SNS topic -> filtered SQS subscription" semantics on Solace:
+    * every configured business flow becomes one MDK workflow
+        input binding  : Solace queue that subscribes to the source topic(s)
+        output binding : Solace topic that receives only the messages accepted by the flow's filter
+    * the filter (SpEL, or an SNS filter policy compiled to SpEL) is applied by a
+      ProducerBindingMessageInterceptor, i.e. inside the MDK pipeline, just before the publish.
+
+  Parent: micro-integration-build-parent provides Spring Boot / Spring Cloud Stream / Solace binder
+  dependency management, uber-JAR packaging, build-info for actuator, and the shared logback config.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.solace.microintegration.core</groupId>
+    <artifactId>micro-integration-build-parent</artifactId>
+    <version>4.3.15</version>
+    <relativePath/> <!-- lookup parent from repository -->
+  </parent>
+
+  <groupId>com.solace.demo.payloadfilter</groupId>
+  <artifactId>payload-filter-micro-integration</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+
+  <name>Payload Filter Micro-Integration</name>
+  <description>Solace Micro-Integration that applies SNS-style payload-based filter policies (SpEL) to
+    source topics and republishes the matching events to per-consumer filtered topics.</description>
+
+  <properties>
+    <maven.compiler.source>21</maven.compiler.source>
+    <maven.compiler.target>21</maven.compiler.target>
+    <java.version>21</java.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <payload-filter-core.version>1.0.0-SNAPSHOT</payload-filter-core.version>
+  </properties>
+
+  <dependencies>
+    <!-- MDK: Micro-Integration framework runtime (workflows, transforms, acknowledgment bridging) -->
+    <dependency>
+      <groupId>com.solace.connector.core</groupId>
+      <artifactId>pubsubplus-connector-framework</artifactId>
+    </dependency>
+    <!-- Solace binder for Spring Cloud Stream: used for BOTH sides of every workflow -->
+    <dependency>
+      <groupId>com.solace.spring.cloud</groupId>
+      <artifactId>spring-cloud-starter-stream-solace</artifactId>
+    </dependency>
+    <!-- The SpEL filter engine + SNS filter policy compiler (shared with the test harness) -->
+    <dependency>
+      <groupId>com.solace.demo.payloadfilter</groupId>
+      <artifactId>payload-filter-core</artifactId>
+      <version>${payload-filter-core.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-configuration-processor</artifactId>
+      <optional>true</optional>
+    </dependency>
+
+    <!-- Tests -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>com.vaadin.external.google</groupId>
+          <artifactId>android-json</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+  </dependencies>
+</project>

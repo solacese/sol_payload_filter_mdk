@@ -1,0 +1,4 @@
+# Registers the post-processor that expands payload-filter.flows[*] into MDK workflows and
+# Spring Cloud Stream bindings (see FlowBindingsEnvironmentPostProcessor for details).
+org.springframework.boot.EnvironmentPostProcessor=\
+  com.solace.demo.payloadfilter.mi.bootstrap.FlowBindingsEnvironmentPostProcessor

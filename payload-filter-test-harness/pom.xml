@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  payload-filter-test-harness
+  ===========================
+  Command-line harness that proves the Payload Filter Micro-Integration end-to-end against a real
+  Solace broker:
+
+    validate   offline: compiles every flow filter and shows the expected selectivity of each flow
+    provision  creates the SQS-equivalent consumer queues and subscribes them to the filtered topics
+    samples    publishes a curated set of PSM events and shows exactly which queues received which
+    load       sustained load test (default 1,000 msg/s for 60 s) with exact correctness verification
+               (missing / unexpected / duplicate per queue) and end-to-end latency percentiles
+    cleanup    deletes the consumer queues (optionally the MI input queues too)
+
+  It uses the plain Solace JCSMP API (not the MDK) so that it exercises the broker exactly the way
+  independent publisher/consumer applications would.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.1.2</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.solace.demo.payloadfilter</groupId>
+  <artifactId>payload-filter-test-harness</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <name>Payload Filter :: Test Harness (provisioning, samples, 1,000 msg/s load test)</name>
+
+  <properties>
+    <java.version>21</java.version>
+    <sol-jcsmp.version>10.30.2</sol-jcsmp.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+    <!-- Same flow model + filter engine as the micro-integration: used to compute the expected deliveries -->
+    <dependency>
+      <groupId>com.solace.demo.payloadfilter</groupId>
+      <artifactId>payload-filter-core</artifactId>
+      <version>1.0.0-SNAPSHOT</version>
+    </dependency>
+    <!-- Solace Java messaging API -->
+    <dependency>
+      <groupId>com.solacesystems</groupId>
+      <artifactId>sol-jcsmp</artifactId>
+      <version>${sol-jcsmp.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
