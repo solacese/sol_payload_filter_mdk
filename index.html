@@ -1,0 +1,1618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Payload Filter MDK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout concept: a signal-path console. Dark ink ground, one green for "match", one coral for "drop",
+   a blue wire for messages in flight. Walkthrough on top, then how config changes ship without touching the publisher. */
+:root{
+  --bg:#080d12; --panel:#0e161d; --inset:#0a1117; --line:#1c2a35; --line2:#2b3f4e;
+  --fg:#e7eff4; --fg2:#9db1be; --fg3:#6b8291;
+  --accent:#19d598; --accent-ink:#03160e; --accent-soft:rgba(25,213,152,.12);
+  --drop:#ff7d5e; --drop-soft:rgba(255,125,94,.12);
+  --warn:#f2bb4a; --warn-soft:rgba(242,187,74,.12);
+  --wire:#62aaff;
+  --display:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:12px;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme="dark"]){
+    --bg:#f2f6f8; --panel:#ffffff; --inset:#e9f0f3; --line:#d3dfe6; --line2:#b7c9d4;
+    --fg:#0c1a23; --fg2:#445f6f; --fg3:#6a8493;
+    --accent:#00835a; --accent-ink:#ffffff; --accent-soft:rgba(0,131,90,.10);
+    --drop:#d3401f; --drop-soft:rgba(211,64,31,.09);
+    --warn:#9a6a05; --warn-soft:rgba(154,106,5,.10);
+    --wire:#1d6bd3;
+    color-scheme:light;
+  }
+}
+:root[data-theme="light"]{
+  --bg:#f2f6f8; --panel:#ffffff; --inset:#e9f0f3; --line:#d3dfe6; --line2:#b7c9d4;
+  --fg:#0c1a23; --fg2:#445f6f; --fg3:#6a8493;
+  --accent:#00835a; --accent-ink:#ffffff; --accent-soft:rgba(0,131,90,.10);
+  --drop:#d3401f; --drop-soft:rgba(211,64,31,.09);
+  --warn:#9a6a05; --warn-soft:rgba(154,106,5,.10);
+  --wire:#1d6bd3;
+  color-scheme:light;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);-webkit-font-smoothing:antialiased;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em;line-height:1.15}
+p{margin:0}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--wire);outline-offset:2px;border-radius:4px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);
+  margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)));padding-inline:max(16px,env(safe-area-inset-left,0px))}
+.top .wrap{display:flex;align-items:center;gap:20px;height:52px}
+.brand{font:600 15px var(--display);display:flex;align-items:center;gap:9px;white-space:nowrap}
+.brand i{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.top nav{margin-left:auto;display:flex;gap:18px;font-size:13px}
+.top nav a{color:var(--fg2);text-decoration:none}
+.top nav a:hover{color:var(--fg)}
+
+/* hero */
+.hero{padding-block:72px 40px;display:grid;gap:28px;max-width:860px}
+.eyebrow{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.hero h1{font-size:clamp(2.3rem,5.4vw,3.9rem);line-height:1.04;font-weight:700}
+.hero h1 em{font-style:normal;color:var(--accent)}
+.lead{font-size:1.08rem;color:var(--fg2);max-width:64ch}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid var(--line2);background:var(--panel);border-radius:9px;padding:9px 16px;font-weight:500;font-size:14px;cursor:pointer;text-decoration:none;color:var(--fg);display:inline-flex;align-items:center;gap:8px;transition:border-color .15s,background .15s,transform .1s}
+.btn:hover{border-color:var(--fg3)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:7px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.facts{display:flex;flex-wrap:wrap;gap:10px 36px;padding-top:26px;border-top:1px solid var(--line)}
+.fact b{display:block;font:600 1.5rem var(--display);font-variant-numeric:tabular-nums}
+.fact span{font-size:12.5px;color:var(--fg3)}
+
+/* sections */
+section{padding-block:56px 8px}
+.sec-h{display:grid;gap:10px;margin-bottom:26px;max-width:70ch}
+.sec-h h2{font-size:clamp(1.6rem,3.2vw,2.2rem);font-weight:600}
+.sec-h p{color:var(--fg2)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+
+/* walkthrough */
+.stage{overflow:hidden}
+.stepbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.pill{appearance:none;border:1px solid var(--line2);background:transparent;border-radius:99px;padding:5px 13px 5px 6px;display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;color:var(--fg2);transition:all .2s}
+.pill b{width:20px;height:20px;border-radius:50%;background:var(--inset);display:grid;place-items:center;font:500 11px var(--mono);color:var(--fg3)}
+.pill:hover{color:var(--fg)}
+.pill[aria-current="step"]{border-color:var(--accent);color:var(--fg);background:var(--accent-soft)}
+.pill[aria-current="step"] b{background:var(--accent);color:var(--accent-ink)}
+.stepbar .ctl{margin-left:auto;display:flex;gap:8px}
+.caption{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;padding:18px 18px 6px;align-items:start}
+.caption h3{font-size:1.2rem;margin-bottom:6px}
+.caption p{color:var(--fg2);font-size:14.5px;max-width:62ch}
+pre.code{margin:0;font:12.5px/1.65 var(--mono);background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:11px 14px;overflow-x:auto;color:var(--fg2);min-height:3.2em;white-space:pre}
+.dscroll{overflow-x:auto;padding:6px 10px 10px}
+#dg{display:block;min-width:960px;width:100%;height:auto}
+.evalarea{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);gap:16px;padding:6px 16px 18px}
+.sublabel{font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin-bottom:8px}
+.jsoncard{background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:10px 0;font:12px/1.55 var(--mono);overflow-x:auto}
+.jl{padding:0 14px;white-space:pre;border-left:2px solid transparent;transition:background .3s,border-color .3s}
+.jl.hit-ok{background:var(--accent-soft);border-left-color:var(--accent)}
+.jl.hit-ko{background:var(--drop-soft);border-left-color:var(--drop)}
+.cards{display:grid;gap:10px;min-width:0}
+.ecard{background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:10px 12px;transition:border-color .3s;min-width:0}
+.ecard.match{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.ecard.nomatch{border-color:color-mix(in srgb,var(--drop) 55%,var(--line))}
+.ecard header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12.5px}
+.ecard header b{font:500 12px var(--mono);word-break:break-all}
+.tag{font:500 10.5px var(--mono);padding:1px 7px;border-radius:99px;border:1px solid var(--line2);color:var(--fg3);white-space:nowrap}
+.terms{display:flex;flex-wrap:wrap;gap:6px}
+.term{font:12px var(--mono);padding:3px 9px 3px 7px;border-radius:7px;border:1px solid var(--line2);color:var(--fg3);display:inline-flex;gap:6px;align-items:center;max-width:100%;transition:all .25s}
+.term span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.term i{font-style:normal;width:14px;flex:none;text-align:center}
+.term.ok{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent);background:var(--accent-soft)}
+.term.ko{color:var(--drop);border-color:color-mix(in srgb,var(--drop) 50%,transparent);background:var(--drop-soft)}
+.term.skip{opacity:.5;border-style:dashed}
+.term.pend{opacity:.55}
+.verdict-line{margin-top:9px;font-size:12.5px;color:var(--fg3);min-height:1.4em}
+.verdict-line b{font-weight:600}
+.verdict-line .y{color:var(--accent)} .verdict-line .n{color:var(--drop)}
+
+/* svg diagram */
+#dg text{font-family:var(--mono);fill:var(--fg2)}
+#dg .frame{fill:none;stroke:var(--line2);stroke-dasharray:3 6}
+#dg .flabel{font-size:10px;letter-spacing:.12em;fill:var(--fg3)}
+#dg .fsub{font-size:9.5px;fill:var(--fg3)}
+#dg .node rect{fill:var(--inset);stroke:var(--line2);stroke-width:1.2;transition:stroke .3s,fill .3s}
+#dg .node.on rect{stroke:var(--wire)}
+#dg .node.good rect{stroke:var(--accent);fill:var(--accent-soft)}
+#dg .t1{font-size:9.5px;fill:var(--fg)} #dg .t2{font-size:8.5px;fill:var(--fg3)}
+#dg .tit{font:600 12px var(--display);fill:var(--fg)}
+#dg .wire{fill:none;stroke:var(--line2);stroke-width:1.4}
+#dg .wire.on{stroke:var(--wire);stroke-dasharray:4 5;animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-18}}
+#dg .gate rect{fill:var(--inset);stroke:var(--line2);stroke-width:1.4;transition:all .3s}
+#dg .gate.eval rect{stroke:var(--warn);animation:pulse 1s ease-in-out infinite}
+#dg .gate.ok rect{stroke:var(--accent);fill:var(--accent-soft);animation:none}
+#dg .gate.ko rect{stroke:var(--drop);fill:var(--drop-soft);animation:none}
+@keyframes pulse{50%{stroke-opacity:.35}}
+#dg .gt{font-size:12px;fill:var(--fg)}
+#dg .vd{opacity:0;transition:opacity .25s}
+#dg .vd.show{opacity:1}
+#dg .vd circle{stroke:none}
+#dg .vd.ok circle{fill:var(--accent)} #dg .vd.ko circle{fill:var(--drop)}
+#dg .vd text{fill:var(--accent-ink);font:700 12px var(--display);text-anchor:middle}
+#dg .sb{font-size:8px;fill:var(--wire)}
+#dg .sublab{font-size:7.8px;fill:var(--fg3)}
+#dg .wire.hid{stroke:none}
+#dg .qb{opacity:0;transform-box:fill-box;transform-origin:center;transition:opacity .2s}
+#dg .qb.show{opacity:1}
+#dg .qb circle{fill:var(--wire)}
+#dg .qb text{fill:var(--bg);font:600 10px var(--mono);text-anchor:middle}
+#dg .ct{font-size:10px;text-anchor:middle;fill:var(--fg3)}
+#dg .dn{font-size:10px;text-anchor:middle;fill:var(--drop);opacity:0;transition:opacity .3s}
+#dg .dn.show{opacity:1}
+#dg .pkt rect{fill:var(--wire);stroke:var(--bg);stroke-width:1}
+#dg .pkt path{fill:none;stroke:var(--bg);stroke-width:1.2}
+#dg .pkt.ok rect{fill:var(--accent)} #dg .pkt.ko rect{fill:var(--drop)}
+#dg .pkt.big rect{stroke-width:1.6}
+
+details.ref{margin-top:20px}
+details.ref summary{cursor:pointer;color:var(--fg2);font-size:14px;padding:8px 0}
+.tbl{overflow-x:auto}
+.tbl table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:620px}
+.tbl th{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line2)}
+.tbl td{padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl td:nth-child(1),.tbl td:nth-child(2){font-family:var(--mono);font-size:12px}
+.s-str{color:var(--warn)} .s-fn{color:var(--accent)} .s-kw{color:var(--wire)} .s-num{color:var(--drop)} .s-key{color:var(--fg)}
+.pill.plain{padding:6px 15px}
+.chg-body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;padding:20px 18px 24px}
+.chg-body h3{font-size:1.25rem;margin-bottom:6px}
+.chg-body p.sum{color:var(--fg2);font-size:14.5px;max-width:60ch;margin-bottom:18px}
+pre.diff{padding:10px 0;font-size:12px;line-height:1.65}
+pre.diff .ln{display:block;padding:0 14px;white-space:pre;border-left:2px solid transparent;color:var(--fg2)}
+pre.diff .ln.add{background:var(--accent-soft);border-left-color:var(--accent);color:var(--fg)}
+pre.diff .ln.del{background:var(--drop-soft);border-left-color:var(--drop)}
+ol.ship{list-style:none;margin:0 0 24px;padding:0;display:grid;gap:13px;counter-reset:s}
+ol.ship li{counter-increment:s;display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;font-size:14px;color:var(--fg2)}
+ol.ship li::before{content:counter(s);width:22px;height:22px;border-radius:50%;background:var(--inset);border:1px solid var(--line2);display:grid;place-items:center;font:500 11px var(--mono);color:var(--fg3);margin-top:1px}
+ol.ship li b{color:var(--fg);font-weight:600}
+ol.ship code,.sec-h code,.notes code,.guard code{font-size:12px;background:var(--inset);padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
+.touch{display:grid;gap:6px}
+.tr{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:var(--inset)}
+.tr span{font:12px var(--mono);min-width:0}
+.tr em{font-style:normal;font-size:12px;color:var(--fg3);text-align:right}
+.tr.none{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.tr.none em{color:var(--accent)}
+.tr.edit em,.tr.new em{color:var(--wire)}
+.tr.buf em{color:var(--warn)}
+.tr.first{background:var(--accent-soft)}
+
+.rollscroll{overflow-x:auto;padding:18px 16px 6px}
+.roll{display:grid;grid-template-columns:170px minmax(60px,1fr) 210px minmax(60px,1fr) 170px minmax(60px,1fr) 170px;align-items:stretch;min-width:900px}
+.rb{background:var(--inset);border:1px solid var(--line2);border-radius:10px;padding:12px 13px;display:grid;gap:5px;align-content:start;min-width:0;transition:border-color .3s}
+.rb .n{font:500 11.5px var(--mono);overflow-wrap:anywhere;color:var(--fg)}
+.rb .k{font-size:12px;color:var(--fg3)}
+.rb .big{font:600 1.6rem/1.1 var(--display);font-variant-numeric:tabular-nums}
+.rb.pubb{border-color:var(--accent)}
+.rb.hold{border-color:var(--warn)}
+.rt{position:relative;align-self:center;height:20px}
+.rt::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line2)}
+.rd{position:absolute;left:0;top:50%;width:10px;height:7px;margin-top:-3.5px;border-radius:2px;background:var(--wire)}
+.rd.ok{background:var(--accent)}
+.qbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.qbar i{display:block;height:100%;width:0;background:var(--wire);transition:width .15s,background .3s}
+.rb.hold .qbar i{background:var(--warn)}
+.st{font:500 11px var(--mono);padding:2px 10px;border-radius:99px;border:1px solid var(--accent);color:var(--accent);justify-self:start;transition:all .3s}
+.st.down{border-color:var(--warn);color:var(--warn)}
+.inv{margin:6px 16px 0;padding:10px 14px;border:1px dashed var(--line2);border-radius:9px;font:12.5px var(--mono);color:var(--fg2);display:flex;flex-wrap:wrap;gap:6px 18px;font-variant-numeric:tabular-nums}
+.inv b{color:var(--fg)} .inv .zero{color:var(--accent)}
+ol.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:16px 16px 20px}
+ol.phases li{border-top:3px solid var(--line2);padding-top:9px;transition:border-color .3s,opacity .3s;opacity:.55}
+ol.phases li.on{opacity:1;border-top-color:var(--accent)}
+ol.phases li.on.down{border-top-color:var(--warn)}
+ol.phases b{display:block;font:600 .95rem var(--display);margin-bottom:3px}
+ol.phases p{font-size:13.5px;color:var(--fg2)}
+.guard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 40px;margin-top:34px}
+.guard h4{margin:0 0 6px;font:600 1rem var(--display)}
+.guard p{font-size:14px;color:var(--fg2)}
+.sub-h{font:600 1.25rem var(--display);margin:46px 0 4px}
+.af-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:16px;padding:6px 16px 18px;align-items:start}
+pre.tty{margin:0;font:12px/1.65 var(--mono);background:var(--inset);border:1px solid var(--line);border-radius:9px;padding:10px 0;overflow:auto;height:372px;color:var(--fg2)}
+pre.tty .tl{display:block;padding:0 14px;white-space:pre;border-left:2px solid transparent;min-height:1.65em}
+pre.tty .tl.cmd{color:var(--fg)}
+pre.tty .tl.cmd::before{content:"$ ";color:var(--accent)}
+pre.tty .tl.cmt{color:var(--fg3)}
+pre.tty .tl.add{background:var(--accent-soft);border-left-color:var(--accent);color:var(--fg)}
+pre.tty .tl.hl{background:var(--accent-soft);border-left-color:var(--accent);color:var(--fg)}
+.caret{display:inline-block;width:7px;height:1em;background:var(--accent);vertical-align:text-bottom;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.termtitle{display:flex;justify-content:space-between;font:500 11px var(--mono);letter-spacing:.06em;color:var(--fg3);margin-bottom:8px;text-transform:uppercase}
+.topo{display:grid;gap:10px;min-width:520px}
+.tp-head{display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px;align-items:center}
+.tp-topic{border:1px solid var(--line2);background:var(--inset);border-radius:9px;padding:8px 12px;font:11.5px var(--mono);color:var(--fg)}
+.tp-topic small{display:block;color:var(--fg3);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.tp-msgs{display:flex;gap:8px;flex-wrap:wrap;min-height:28px}
+.tp-msg{font:11.5px var(--mono);padding:3px 10px;border-radius:7px;border:1px dashed var(--line2);color:var(--fg3);transition:all .25s}
+.tp-msg.on{border-style:solid;border-color:var(--wire);color:var(--fg);background:color-mix(in srgb,var(--wire) 12%,transparent)}
+.lanes{display:grid;gap:8px}
+.lane{position:relative;display:grid;grid-template-columns:minmax(0,1.25fr) 30px minmax(0,.8fr) 30px minmax(0,1.15fr);align-items:stretch;transition:opacity .4s}
+.lane.hide{display:none}
+.lc{border:1px solid var(--line2);background:var(--inset);border-radius:9px;padding:7px 10px;display:grid;gap:2px;min-width:0;transition:all .3s}
+.lc .k{font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--fg3)}
+.lc .n{font:11px var(--mono);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc .cnt{font:10.5px var(--mono);color:var(--fg3)}
+.lc.f{position:relative;text-align:center}
+.lc.f .vd{position:absolute;right:-9px;top:-9px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:700 12px var(--display);color:var(--accent-ink);opacity:0;transition:opacity .2s}
+.lc.f .vd.ok{background:var(--accent);opacity:1}.lc.f .vd.ko{background:var(--drop);opacity:1}
+.lc.ghost{border-style:dashed;opacity:.35}
+.lane.new .lc:not(.ghost){border-color:color-mix(in srgb,var(--accent) 60%,var(--line2))}
+.lane .lw{align-self:center;height:1px;background:var(--line2)}
+.lane .newtag{position:absolute;left:-1px;top:-8px;font:600 9.5px var(--mono);letter-spacing:.08em;background:var(--accent);color:var(--accent-ink);padding:0 6px;border-radius:4px;z-index:1}
+.lane .dotx{position:absolute;left:0;top:50%;width:11px;height:8px;margin-top:-4px;border-radius:2px;background:var(--wire);pointer-events:none;z-index:2}
+.lane .dotx.ok{background:var(--accent)}
+.lc .sub{font:10px var(--mono);color:var(--wire);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legend{font-size:12px;color:var(--fg3);padding:2px 2px 0}
+.legend b{color:var(--wire);font-family:var(--mono)}
+.placeholder{border:1px dashed var(--line2);border-radius:9px;padding:12px;text-align:center;font-size:12.5px;color:var(--fg3)}
+.placeholder.hide{display:none}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:34px}
+.notes h4{margin:0 0 6px;font:600 1rem var(--display)}
+.notes p{font-size:14px;color:var(--fg2)}
+footer{margin-top:60px;padding-top:22px;border-top:1px solid var(--line);font-size:13px;color:var(--fg3);display:flex;flex-wrap:wrap;gap:8px 24px}
+
+@media (max-width:980px){
+  .caption,.evalarea,.chg-body,.guard,.af-grid{grid-template-columns:minmax(0,1fr)}
+  ol.phases{grid-template-columns:minmax(0,1fr)}
+  .notes{grid-template-columns:minmax(0,1fr);gap:18px}
+  .stepbar .ctl{margin-left:0}
+}
+@media (max-width:700px){
+  .top nav{gap:12px}.top nav a:nth-child(3){display:none}
+  .hero{padding-block:44px 24px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <div class="brand"><i></i>Payload Filter MDK</div>
+  <nav><a href="#how">How it works</a><a href="#change">Changing configs</a><a href="#ref">Operators</a></nav>
+</div></header>
+
+<main class="wrap">
+
+<div class="hero">
+  <div class="eyebrow">Solace MDK micro-integration · SpEL</div>
+  <h1>Filter on the payload. <em>Leave the publisher alone.</em></h1>
+  <p class="lead">On Amazon SNS, a queue subscribes to a topic and keeps only the messages whose JSON body matches a filter policy. This micro-integration gives Solace the same behaviour. Publishers keep sending their normal JSON. Each consumer team describes what it wants in a few lines of YAML, and can paste an SNS filter policy unchanged.</p>
+  <div class="cta">
+    <a class="btn primary" href="#how">Watch a message travel</a>
+    <a class="btn" href="#change">See how changes ship</a>
+  </div>
+  <div class="facts">
+    <div class="fact"><b>11</b><span>flows, one MDK workflow each</span></div>
+    <div class="fact"><b>27,600 / 27,600</b><span>deliveries verified at 1,000 msg/s</span></div>
+    <div class="fact"><b>0</b><span>missing, unexpected or duplicate</span></div>
+    <div class="fact"><b>≈ 5 µs</b><span>filter cost per message</span></div>
+  </div>
+</div>
+
+<!-- ============================ WALKTHROUGH ============================ -->
+<section id="how">
+  <div class="sec-h">
+    <h2>One copy per flow, one decision per copy</h2>
+    <p>A single authorization event goes through three flows. The animation uses the real flow definitions from <code>config/payload-filter-flows.yml</code> with a port of the filter engine, so each verdict is computed rather than scripted.</p>
+  </div>
+
+  <div class="panel stage">
+    <div class="stepbar">
+      <div class="steps" id="steps" role="tablist" aria-label="Walkthrough steps"></div>
+      <div class="ctl">
+        <button class="btn sm" id="prev" type="button" aria-label="Previous step">← Back</button>
+        <button class="btn sm primary" id="play" type="button">▶ Play all</button>
+        <button class="btn sm" id="next" type="button" aria-label="Next step">Next →</button>
+      </div>
+    </div>
+    <div class="caption">
+      <div><h3 id="capT"></h3><p id="capP"></p></div>
+      <pre class="code" id="capCode"></pre>
+    </div>
+    <div class="dscroll"><div id="dgHost"></div></div>
+    <div class="evalarea">
+      <div>
+        <div class="sublabel">Message body</div>
+        <div class="jsoncard" id="jsonCard"></div>
+      </div>
+      <div>
+        <div class="sublabel">Each flow evaluates its own filter</div>
+        <div class="cards" id="evalCards"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div><h4>Isolated like subscriptions</h4><p>Each flow has its own queue, workflow and acknowledgements. A slow team or a broken filter in one flow never delays another.</p></div>
+    <div><h4>Nothing is lost on a drop</h4><p>The input message is ACKed only after the broker confirms the republish, or after the filter decides to drop it. A restart never skips a message.</p></div>
+    <div><h4>The broker does the fan-out</h4><p>Topic subscriptions copy the event to every flow queue at broker speed. The micro-integration only makes the yes or no decision.</p></div>
+  </div>
+</section>
+
+<!-- ============================ CHANGING CONFIGS ============================ -->
+<section id="change">
+  <div class="sec-h">
+    <h2>Change a filter without touching the publisher</h2>
+    <p>Everything a consumer team controls lives in one file, <code>config/payload-filter-flows.yml</code>. The publisher, its topic and its message format are never part of a change. Pick a change to see what goes in the file, how it ships and what it touches.</p>
+  </div>
+
+  <div class="panel stage">
+    <div class="stepbar"><div class="steps" id="scTabs" role="tablist" aria-label="Kind of change"></div></div>
+    <div class="chg-body">
+      <div>
+        <h3 id="scT"></h3>
+        <p class="sum" id="scP"></p>
+        <div class="sublabel">config/payload-filter-flows.yml</div>
+        <pre class="code diff" id="scDiff"></pre>
+      </div>
+      <div>
+        <div class="sublabel">How it ships</div>
+        <ol class="ship" id="scSteps"></ol>
+        <div class="sublabel">What it touches</div>
+        <div class="touch" id="scTouch"></div>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub-h">Adding a filter, end to end</h3>
+  <div class="sec-h" style="margin-bottom:16px"><p>One new consumer need, followed from the YAML edit to the first matching message. The terminal output follows the real formats printed by <code>harness validate</code> and the MI start-up table. The counts come from a similar traffic mix generated in your browser, so they will differ slightly from the Java harness.</p></div>
+  <div class="panel stage" id="af">
+    <div class="stepbar">
+      <div class="steps" id="afSteps" role="tablist" aria-label="Steps for adding a filter"></div>
+      <div class="ctl"><button class="btn sm" id="afPrev" type="button">← Back</button><button class="btn sm primary" id="afPlay" type="button">▶ Play all</button><button class="btn sm" id="afNext" type="button">Next →</button></div>
+    </div>
+    <div class="caption" style="grid-template-columns:minmax(0,1fr)"><div><h3 id="afT"></h3><p id="afP" style="max-width:80ch"></p></div></div>
+    <div class="af-grid">
+      <div>
+        <div class="termtitle"><span id="afTitle"></span><span id="afWho"></span></div>
+        <pre class="tty" id="afTerm" aria-live="polite"></pre>
+      </div>
+      <div class="dscroll" style="padding:0"><div class="topo">
+        <div class="tp-head">
+          <div class="rb pubb"><span class="n">psm-payments</span><span class="k">no change at any step</span></div>
+          <div class="tp-topic"><small>source topic</small>psm/payments/platform-authorizations/v1</div>
+        </div>
+        <div class="tp-msgs" id="afMsgs"></div>
+        <div class="lanes" id="afLanes"></div>
+      </div></div>
+    </div>
+  </div>
+
+  <h3 class="sub-h">What the publisher sees during a rollout</h3>
+  <div class="sec-h" style="margin-bottom:16px"><p>Applying a changed filter means restarting the micro-integration. The broker keeps copying events into each flow's input queue meanwhile, so they wait there. This is a simulation of one flow at 8 msg/s, with the restart shortened to a few seconds.</p></div>
+  <div class="panel stage" id="roll">
+    <div class="stepbar"><span class="mono" style="font-size:12.5px;color:var(--fg3)">flow corporate-key-accounts-authorizations</span>
+      <div class="ctl"><button class="btn sm primary" id="rollPlay" type="button">▶ Replay rollout</button></div></div>
+    <div class="rollscroll"><div class="roll">
+      <div class="rb pubb"><span class="n">psm-payments</span><span class="k">publisher</span><span class="big" id="rSent">0</span><span class="k">sent · config never changes</span></div>
+      <div class="rt" id="rtA"></div>
+      <div class="rb" id="rQueueBox"><span class="n">pf.in.corporate-key-accounts-authorizations</span><span class="big" id="rQ">0</span><span class="k" id="rQk">waiting in queue</span><div class="qbar"><i id="rBar"></i></div></div>
+      <div class="rt" id="rtB"></div>
+      <div class="rb"><span class="n">payload filter MI</span><span class="st" id="rSt">Running</span><span class="big" id="rDone">0</span><span class="k" id="rVer">processed with filter v1</span></div>
+      <div class="rt" id="rtC"></div>
+      <div class="rb"><span class="n">psm-corporate.key-accounts-authorizations</span><span class="k">consumer queue</span><span class="big" id="rCons">0</span><span class="k">received</span></div>
+    </div></div>
+    <div class="inv" id="rInv"></div>
+    <ol class="phases" id="rPhases">
+      <li><b>MI running filter v1</b><p>The publisher sends at its normal rate and the queue stays near empty.</p></li>
+      <li class="d"><b>MI restarts with the new file</b><p>The queue keeps accepting copies from the broker. Messages wait instead of being lost. The publisher notices nothing.</p></li>
+      <li><b>Backlog drains under filter v2</b><p>The MI is back and works through the waiting messages. They are judged by the new filter, so none are decided twice or skipped.</p></li>
+    </ol>
+  </div>
+
+  <h3 class="sub-h">Rolling it out at scale</h3>
+  <div class="notes">
+    <div><h4>Two or more instances</h4><p>Run the same config on several MI instances. Input queues are non-exclusive, so the broker shares messages between them. Restart one at a time and the others keep processing. Ordering per flow is only guaranteed with a single consumer, so use exclusive queues with active/standby where strict order matters.</p></div>
+    <div><h4>One MI per team</h4><p>Give each consuming team its own <code>payload-filter-flows.yml</code> and its own deployment. This mirrors who owns an SNS subscription today, and one team's rollout never restarts another team's flows.</p></div>
+    <div><h4>Operations own the queues</h4><p>Set <code>provision-input-queues: false</code> and pre-create the <code>pf.in.*</code> queues with quotas, redelivery limits and a dead-message queue. The MI's client user then needs only to subscribe to the source topics and publish to <code>psm/filtered/&gt;</code>.</p></div>
+  </div>
+
+  <div class="guard">
+    <div><h4>A bad config never meets traffic</h4><p><code>harness validate</code> compiles every filter offline. If one slips through, the MI refuses to start and names the flow and field: duplicate or malformed <code>id</code>, missing topics, both or neither of <code>spel</code> and <code>sns-policy</code>, an invalid policy, an unknown operator, or a non-boolean expression. The old instances keep running while you fix it.</p></div>
+    <div><h4>Renaming a flow renames its queue</h4><p>The input queue is <code>pf.in.&lt;id&gt;</code>. A new id creates a new queue, while the old one keeps its subscriptions and keeps collecting copies until it is deleted. Drain it, then delete it.</p></div>
+    <div><h4>Confirm what is live</h4><p><code>GET /actuator/payloadfilters/{flowId}</code> shows the effective SpEL, the original SNS policy and live counters. <code>/actuator/workflows</code> should list every flow as running, and <code>/actuator/health</code> covers the broker and each input binding.</p></div>
+    <div><h4>Delivery stays at-least-once</h4><p>Input messages are ACKed only after the republish is confirmed, or when the filter drops them. A crash mid-rollout can redeliver a message, so consumers should be idempotent, as with SQS standard queues.</p></div>
+  </div>
+
+  <details class="ref" id="ref">
+    <summary>Operator reference: SNS policy ⇄ SpEL</summary>
+    <div class="panel tbl"><table>
+      <thead><tr><th>SNS filter policy</th><th>SpEL</th><th>Matches when</th></tr></thead>
+      <tbody>
+        <tr><td>"k": ["a", "b"]</td><td>anyOf('k', 'a', 'b')</td><td>any value of k equals a candidate (type-sensitive: "100" ≠ 100)</td></tr>
+        <tr><td>{"anything-but": ["a"]}</td><td>anythingBut('k', 'a')</td><td>k is present and some value is not excluded. A missing key never matches</td></tr>
+        <tr><td>{"prefix": "x"}</td><td>prefix('k', 'x')</td><td>some string value starts with x (also suffix, equalsIgnoreCase, wildcard)</td></tr>
+        <tr><td>{"numeric": [">", 0, "&lt;=", 150]}</td><td>numeric('k', '&gt;', 0, '&lt;=', 150)</td><td>some number satisfies all bounds</td></tr>
+        <tr><td>{"exists": true}</td><td>exists('k') / absent('k')</td><td>key is present (including JSON null) / not present</td></tr>
+        <tr><td>{"cidr": "10.0.0.0/24"}</td><td>cidr('k', '10.0.0.0/24')</td><td>IPv4 or IPv6 address inside the block</td></tr>
+        <tr><td>"$or": [ {…}, {…} ]</td><td>(… ) or (… )</td><td>either sub-policy matches</td></tr>
+        <tr><td>nested objects</td><td>'data.metadata.earmark_id'</td><td>dotted path. Arrays on the way are searched element by element</td></tr>
+        <tr><td>not expressible</td><td>value('data.amount') &gt; value('data.limit')</td><td>SpEL only: cross-field comparison, arithmetic, <code>headers['x']</code>, <code>payload.data?.a?.b</code></td></tr>
+      </tbody></table></div>
+  </details>
+</section>
+
+
+<footer>
+  <span>Based on <code>README.md</code>, <code>docs/04-configuration.md</code> and <code>docs/06-operations.md</code>.</span>
+  <span>The walkthrough evaluates its three flows with a JavaScript port of <code>FilterMessage</code>, <code>SnsFilterPolicyCompiler</code> and a SpEL subset. The Java engine remains the source of truth.</span>
+</footer>
+</main>
+
+<!-- ======================================================================================
+     ENGINE: faithful JS port of payload-filter-core (no DOM). Tested separately in node.
+     ====================================================================================== -->
+<script id="engine">
+(function (g) {
+'use strict';
+class SpelError extends Error { constructor(m, kind) { super(m); this.name = 'SpelError'; this.kind = kind || 'eval'; } }
+
+/* ---------- PayloadPath ---------- */
+const ABSENT = Object.freeze([]);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+function addLeaf(l, out) { if (Array.isArray(l)) l.forEach(e => addLeaf(e, out)); else out.push(l); }
+function walk(node, segs, i, out) {
+  if (i === segs.length) { addLeaf(node, out); return true; }
+  if (isObj(node)) { const k = segs[i]; if (!has(node, k)) return false; return walk(node[k], segs, i + 1, out); }
+  if (Array.isArray(node)) { let any = false; for (const el of node) any = walk(el, segs, i, out) || any; return any; }
+  return false;
+}
+function resolve(root, path) {
+  if (root == null || path == null) return ABSENT;
+  const out = [];
+  const found = walk(root, String(path).split('.'), 0, out);
+  return found && out.length ? out : ABSENT;
+}
+
+/* ---------- FilterMessage ---------- */
+function jsonEquals(v, c) {
+  if (v == null || c == null) return v === c;
+  if (typeof v === 'number' && typeof c === 'number') return v === c;
+  if (typeof v === 'number' || typeof c === 'number') return false;
+  return v === c;
+}
+const wcCache = new Map();
+function wcRe(glob) {
+  let r = wcCache.get(glob);
+  if (!r) { r = new RegExp('^' + String(glob).split('*').map(p => p.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')).join('.*') + '$', 's'); wcCache.set(glob, r); }
+  return r;
+}
+function parseIp(s) {
+  if (typeof s !== 'string' || !s) return null;
+  if (!s.includes(':')) {
+    const p = s.split('.'); if (p.length !== 4) return null;
+    const out = [];
+    for (const x of p) { if (!/^\d{1,3}$/.test(x)) return null; const n = +x; if (n > 255) return null; out.push(n); }
+    return out;
+  }
+  if (!/^[0-9a-fA-F:]+$/.test(s)) return null;
+  const parts = s.split('::'); if (parts.length > 2) return null;
+  const grp = x => x === '' ? [] : x.split(':');
+  const a = grp(parts[0]), b = parts.length === 2 ? grp(parts[1]) : [];
+  if (parts.length === 1 && a.length !== 8) return null;
+  if (parts.length === 2 && a.length + b.length > 7) return null;
+  const all = parts.length === 1 ? a : [...a, ...Array(8 - a.length - b.length).fill('0'), ...b];
+  const out = [];
+  for (const h of all) { if (!/^[0-9a-fA-F]{1,4}$/.test(h)) return null; const n = parseInt(h, 16); out.push(n >> 8, n & 255); }
+  return out;
+}
+function cidrContains(block, ip) {
+  const slash = String(block).indexOf('/');
+  if (slash < 0) throw new SpelError('cidr block must look like 10.0.0.0/24, got: ' + block, 'arg');
+  const net = parseIp(block.slice(0, slash)); const len = parseInt(block.slice(slash + 1), 10);
+  if (!net || !(len >= 0) || len > net.length * 8) throw new SpelError('invalid cidr block: ' + block, 'arg');
+  const addr = parseIp(ip);
+  if (!addr || addr.length !== net.length) return false;
+  const full = Math.floor(len / 8);
+  for (let i = 0; i < full; i++) if (addr[i] !== net[i]) return false;
+  const rem = len % 8; if (rem === 0) return true;
+  const mask = (0xFF << (8 - rem)) & 0xFF;
+  return (addr[full] & mask) === (net[full] & mask);
+}
+function makeMessage(payload, headers) {
+  const flat = a => { const o = []; for (const x of a) Array.isArray(x) ? o.push(...x) : o.push(x); return o; };
+  const vals = p => { const v = resolve(payload, p); return v === ABSENT ? [] : v; };
+  const abs = p => resolve(payload, p) === ABSENT;
+  const strs = p => vals(p).filter(v => typeof v === 'string');
+  return {
+    value: p => { const v = resolve(payload, p); return v === ABSENT ? null : v[0]; },
+    values: p => vals(p),
+    exists: p => !abs(p),
+    absent: p => abs(p),
+    anyOf: (p, ...c) => { if (abs(p)) return false; const f = flat(c); return resolve(payload, p).some(v => f.some(x => jsonEquals(v, x))); },
+    anythingBut: (p, ...e) => { if (abs(p)) return false; const f = flat(e); return resolve(payload, p).some(v => !f.some(x => jsonEquals(v, x))); },
+    prefix: (p, x) => strs(p).some(s => s.startsWith(x)),
+    suffix: (p, x) => strs(p).some(s => s.endsWith(x)),
+    equalsIgnoreCase: (p, ...c) => strs(p).some(s => c.some(x => s.toLowerCase() === String(x).toLowerCase())),
+    wildcard: (p, gl) => { const r = wcRe(gl); return strs(p).some(s => r.test(s)); },
+    anythingButPrefix: (p, x) => !abs(p) && resolve(payload, p).some(v => !(typeof v === 'string' && v.startsWith(x))),
+    anythingButSuffix: (p, x) => !abs(p) && resolve(payload, p).some(v => !(typeof v === 'string' && v.endsWith(x))),
+    anythingButWildcard: (p, gl) => { if (abs(p)) return false; const r = wcRe(gl); return resolve(payload, p).some(v => !(typeof v === 'string' && r.test(v))); },
+    numeric: (p, ...ob) => {
+      if (!ob.length || ob.length % 2) throw new SpelError('numeric(path, op, value[, op, value]) expects operator/value pairs', 'arg');
+      for (let i = 0; i < ob.length; i += 2) {
+        if (!['=', '>', '>=', '<', '<='].includes(String(ob[i]))) throw new SpelError("unsupported numeric operator '" + ob[i] + "'", 'arg');
+        if (typeof ob[i + 1] !== 'number') throw new SpelError('numeric bound must be a number, got: ' + ob[i + 1], 'arg');
+      }
+      for (const v of vals(p)) {
+        if (typeof v !== 'number') continue;
+        let all = true;
+        for (let i = 0; i < ob.length && all; i += 2) {
+          const op = String(ob[i]), b = ob[i + 1];
+          all = op === '=' ? v === b : op === '>' ? v > b : op === '>=' ? v >= b : op === '<' ? v < b : v <= b;
+        }
+        if (all) return true;
+      }
+      return false;
+    },
+    cidr: (p, block) => strs(p).some(s => cidrContains(block, s)),
+  };
+}
+const ROOT_METHODS = ['absent','anyOf','anythingBut','anythingButPrefix','anythingButSuffix','anythingButWildcard','cidr','equalsIgnoreCase','exists','numeric','prefix','suffix','value','values','wildcard'];
+const VALUE_METHODS = {
+  startsWith: (s, a) => s.startsWith(a), endsWith: (s, a) => s.endsWith(a), contains: (s, a) => s.includes(a),
+  toLowerCase: s => s.toLowerCase(), toUpperCase: s => s.toUpperCase(), length: s => s.length, isEmpty: s => s.length === 0,
+  equals: (s, a) => s === a, size: s => s.length,
+};
+
+/* ---------- SpEL subset: tokenizer ---------- */
+const WORD_OPS = { and: 'and', or: 'or', not: 'not', eq: 'eq', ne: 'ne', lt: 'lt', gt: 'gt', le: 'le', ge: 'ge', div: 'div', mod: 'mod' };
+function tokenize(src) {
+  const toks = []; let i = 0; const n = src.length;
+  const push = (t, v, s, e) => toks.push({ t, v, s, e });
+  while (i < n) {
+    const c = src[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === "'" || c === '"') {
+      let j = i + 1, s = '';
+      for (;;) {
+        if (j >= n) throw new SpelError('EL1046E: Non-terminating quoted string starting at position ' + i, 'syntax');
+        if (src[j] === c) { if (src[j + 1] === c) { s += c; j += 2; continue; } break; }
+        s += src[j++];
+      }
+      push('str', s, i, j + 1); i = j + 1; continue;
+    }
+    if (/[0-9]/.test(c)) {
+      const m = /^(\d+\.?\d*)([eE][+-]?\d+)?[LlDdFf]?/.exec(src.slice(i));
+      push('num', parseFloat(m[0]), i, i + m[0].length); i += m[0].length; continue;
+    }
+    if (/[A-Za-z_$]/.test(c)) {
+      const m = /^[A-Za-z0-9_$]+/.exec(src.slice(i))[0];
+      const lw = m.toLowerCase();
+      if (WORD_OPS[lw]) push('op', WORD_OPS[lw], i, i + m.length); else push('id', m, i, i + m.length);
+      i += m.length; continue;
+    }
+    const two = src.substr(i, 2);
+    const map2 = { '?.': ['sym', '?.'], '?:': ['sym', '?:'], '==': ['op', 'eq'], '!=': ['op', 'ne'], '<=': ['op', 'le'], '>=': ['op', 'ge'], '&&': ['op', 'and'], '||': ['op', 'or'] };
+    if (map2[two]) { push(map2[two][0], map2[two][1], i, i + 2); i += 2; continue; }
+    if ('()[]{},.?:+-*/%'.includes(c)) { push('sym', c, i, i + 1); i++; continue; }
+    if (c === '<') { push('op', 'lt', i, i + 1); i++; continue; }
+    if (c === '>') { push('op', 'gt', i, i + 1); i++; continue; }
+    if (c === '!') { push('op', 'not', i, i + 1); i++; continue; }
+    throw new SpelError("EL1041E: Unexpected character '" + c + "' at position " + i, 'syntax');
+  }
+  return toks;
+}
+
+/* ---------- parser ---------- */
+function parse(src) {
+  const toks = tokenize(src); let p = 0;
+  const cur = () => toks[p];
+  const isSym = v => { const t = toks[p]; return t && t.t === 'sym' && t.v === v; };
+  const isOp = v => { const t = toks[p]; return t && t.t === 'op' && t.v === v; };
+  const fail = (msg) => { const t = toks[p]; throw new SpelError('EL1043E: ' + msg + (t ? ' at position ' + t.s : ' at end of expression'), 'syntax'); };
+  const expectSym = v => { if (!isSym(v)) fail("Expected '" + v + "'"); return toks[p++]; };
+  function expr() { return ternary(); }
+  function ternary() {
+    const c = orE();
+    if (isSym('?')) { p++; const a = ternary(); expectSym(':'); const b = ternary(); return { t: 'tern', c, a, b, s: c.s, e: b.e }; }
+    if (isSym('?:')) { p++; const b = ternary(); return { t: 'elvis', a: c, b, s: c.s, e: b.e }; }
+    return c;
+  }
+  function orE() { let l = andE(); while (isOp('or')) { p++; const r = andE(); l = { t: 'bin', op: 'or', l, r, s: l.s, e: r.e }; } return l; }
+  function andE() { let l = relE(); while (isOp('and')) { p++; const r = relE(); l = { t: 'bin', op: 'and', l, r, s: l.s, e: r.e }; } return l; }
+  function relE() {
+    let l = add();
+    while (cur() && cur().t === 'op' && ['eq', 'ne', 'lt', 'gt', 'le', 'ge'].includes(cur().v)) {
+      const op = toks[p++].v; const r = add(); l = { t: 'bin', op, l, r, s: l.s, e: r.e };
+    }
+    return l;
+  }
+  function add() { let l = mul(); while (isSym('+') || isSym('-')) { const op = toks[p++].v; const r = mul(); l = { t: 'bin', op, l, r, s: l.s, e: r.e }; } return l; }
+  function mul() {
+    let l = unary();
+    while (isSym('*') || isSym('/') || isSym('%') || isOp('div') || isOp('mod')) {
+      let op = toks[p++].v; if (op === 'div') op = '/'; if (op === 'mod') op = '%';
+      const r = unary(); l = { t: 'bin', op, l, r, s: l.s, e: r.e };
+    }
+    return l;
+  }
+  function unary() {
+    if (isOp('not') || isSym('-') || isSym('+')) { const t = toks[p++]; const x = unary(); return { t: 'unary', op: t.v === 'not' ? '!' : t.v, x, s: t.s, e: x.e }; }
+    return postfix(primary());
+  }
+  function postfix(n) {
+    for (;;) {
+      if (isSym('.') || isSym('?.')) {
+        const safe = toks[p++].v === '?.'; const id = cur();
+        if (!id || id.t !== 'id') fail('Expected property or method name');
+        p++;
+        if (isSym('(')) { const args = callArgs(); n = { t: 'call', name: id.v, target: n, args, safe, s: n.s, e: toks[p - 1].e }; }
+        else n = { t: 'prop', name: id.v, target: n, safe, s: n.s, e: id.e };
+      } else if (isSym('[')) {
+        p++; const idx = expr(); const close = expectSym(']'); n = { t: 'index', target: n, idx, s: n.s, e: close.e };
+      } else return n;
+    }
+  }
+  function callArgs() {
+    expectSym('('); const args = [];
+    if (!isSym(')')) { for (;;) { args.push(expr()); if (isSym(',')) { p++; continue; } break; } }
+    expectSym(')'); return args;
+  }
+  function primary() {
+    const t = cur(); if (!t) fail('Unexpected end of expression');
+    if (t.t === 'num') { p++; return { t: 'lit', v: t.v, s: t.s, e: t.e }; }
+    if (t.t === 'str') { p++; return { t: 'lit', v: t.v, s: t.s, e: t.e }; }
+    if (t.t === 'sym' && t.v === '(') { p++; const e = expr(); expectSym(')'); return e; }
+    if (t.t === 'sym' && t.v === '{') {
+      p++; const items = [];
+      if (!isSym('}')) { for (;;) { items.push(expr()); if (isSym(',')) { p++; continue; } break; } }
+      const close = expectSym('}'); return { t: 'list', items, s: t.s, e: close.e };
+    }
+    if (t.t === 'id') {
+      p++; const lw = t.v.toLowerCase();
+      if (lw === 'true' || lw === 'false') return { t: 'lit', v: lw === 'true', s: t.s, e: t.e };
+      if (lw === 'null') return { t: 'lit', v: null, s: t.s, e: t.e };
+      if (isSym('(')) { const args = callArgs(); return { t: 'call', name: t.v, target: null, args, s: t.s, e: toks[p - 1].e }; }
+      return { t: 'prop', name: t.v, target: null, safe: false, s: t.s, e: t.e };
+    }
+    fail("Unexpected token '" + (t.v) + "'");
+  }
+  const ast = expr();
+  if (p < toks.length) fail("Unexpected token '" + toks[p].v + "'");
+  return ast;
+}
+function kids(n) {
+  const k = [];
+  if (n.target) k.push(n.target);
+  if (n.args) k.push(...n.args);
+  if (n.items) k.push(...n.items);
+  for (const f of ['l', 'r', 'x', 'c', 'a', 'b', 'idx']) if (n[f]) k.push(n[f]);
+  return k;
+}
+
+/* ---------- evaluation ---------- */
+const REL = { eq: 1, ne: 1, lt: 1, gt: 1, le: 1, ge: 1 };
+function typeName(v) { return v == null ? 'null' : Array.isArray(v) ? 'List' : typeof v === 'string' ? 'String' : typeof v === 'number' ? 'Number' : typeof v === 'boolean' ? 'Boolean' : 'Map'; }
+function toBool(v) { if (typeof v !== 'boolean') throw new SpelError('EL1001E: Type conversion problem, cannot convert from ' + typeName(v) + ' to java.lang.Boolean'); return v; }
+function cmp(a, b, op) {
+  if (a == null || b == null) { const c = a == null && b == null ? 0 : a == null ? -1 : 1; return { lt: c < 0, gt: c > 0, le: c <= 0, ge: c >= 0 }[op]; }
+  if ((typeof a === 'number' && typeof b === 'number') || (typeof a === 'string' && typeof b === 'string')) {
+    return { lt: a < b, gt: a > b, le: a <= b, ge: a >= b }[op];
+  }
+  throw new SpelError("EL1030E: The operator '" + op + "' is not supported between " + typeName(a) + ' and ' + typeName(b));
+}
+function evaluate(ast, payload, headers, trace) {
+  const msg = makeMessage(payload, headers || {});
+  const rec = (n, v) => { if (trace) trace.set(n, v); return v; };
+  function ev(n) {
+    switch (n.t) {
+      case 'lit': return n.v;
+      case 'list': return n.items.map(ev);
+      case 'call': {
+        if (!n.target) {
+          if (!has(msg, n.name)) throw new SpelError('EL1004E: Method call: Method ' + n.name + '(...) cannot be found on type FilterMessage', 'method');
+          const r = msg[n.name](...n.args.map(ev));
+          return typeof r === 'boolean' ? rec(n, r) : r;
+        }
+        const t = ev(n.target);
+        if (t == null) { if (n.safe) return null; throw new SpelError('EL1011E: Method call: Attempted to call method ' + n.name + '() on null context object'); }
+        if (!has(VALUE_METHODS, n.name)) throw new SpelError('EL1004E: Method call: Method ' + n.name + '() cannot be found on ' + typeName(t), 'method');
+        return VALUE_METHODS[n.name](t, ...n.args.map(ev));
+      }
+      case 'prop': {
+        if (!n.target) {
+          if (n.name === 'payload') return payload;
+          if (n.name === 'headers') return headers || {};
+          throw new SpelError("EL1008E: Property or field '" + n.name + "' cannot be found on object of type 'FilterMessage'", 'method');
+        }
+        const t = ev(n.target);
+        if (t == null) { if (n.safe) return null; throw new SpelError("EL1007E: Property or field '" + n.name + "' cannot be found on null"); }
+        if (isObj(t)) return has(t, n.name) ? t[n.name] : null;
+        throw new SpelError("EL1008E: Property or field '" + n.name + "' cannot be found on object of type '" + typeName(t) + "'");
+      }
+      case 'index': {
+        const t = ev(n.target), k = ev(n.idx);
+        if (t == null) throw new SpelError('EL1012E: Cannot index into a null value');
+        if (isObj(t)) return has(t, k) ? t[k] : null;
+        if (Array.isArray(t) && typeof k === 'number') { if (k < 0 || k >= t.length) throw new SpelError('EL1025E: The collection has ' + t.length + ' elements, index ' + k + ' is invalid'); return t[k]; }
+        throw new SpelError('EL1029E: Indexing into ' + typeName(t) + ' is not supported');
+      }
+      case 'unary': {
+        const v = ev(n.x);
+        if (n.op === '!') return !toBool(v);
+        if (typeof v !== 'number') throw new SpelError("EL1030E: The operator '" + n.op + "' is not supported for " + typeName(v));
+        return n.op === '-' ? -v : v;
+      }
+      case 'tern': return toBool(ev(n.c)) ? ev(n.a) : ev(n.b);
+      case 'elvis': { const a = ev(n.a); return (a != null && a !== '') ? a : ev(n.b); }
+      case 'bin': {
+        if (n.op === 'and') { if (!toBool(ev(n.l))) return false; return toBool(ev(n.r)); }
+        if (n.op === 'or') { if (toBool(ev(n.l))) return true; return toBool(ev(n.r)); }
+        const a = ev(n.l), b = ev(n.r);
+        if (REL[n.op]) {
+          if (n.op === 'eq') return rec(n, a === b || (a == null && b == null));
+          if (n.op === 'ne') return rec(n, !(a === b || (a == null && b == null)));
+          return rec(n, cmp(a, b, n.op));
+        }
+        if (n.op === '+') {
+          if (typeof a === 'number' && typeof b === 'number') return a + b;
+          if (typeof a === 'string' || typeof b === 'string') return String(a == null ? 'null' : a) + String(b == null ? 'null' : b);
+        }
+        if (typeof a !== 'number' || typeof b !== 'number') throw new SpelError("EL1030E: The operator '" + n.op + "' is not supported between " + typeName(a) + ' and ' + typeName(b));
+        if (n.op === '+') return a + b; if (n.op === '-') return a - b; if (n.op === '*') return a * b;
+        if (n.op === '/') { if (b === 0) throw new SpelError('EL1005E: Division by zero'); return a / b; }
+        if (n.op === '%') { if (b === 0) throw new SpelError('EL1005E: Division by zero'); return a % b; }
+      }
+    }
+    throw new SpelError('Unsupported expression node ' + n.t);
+  }
+  return ev(ast);
+}
+
+/* ---------- compile / match ---------- */
+function checkMethods(n) {
+  if (n.t === 'call') {
+    if (!n.target && !ROOT_METHODS.includes(n.name))
+      throw new SpelError("unknown filter operator '" + n.name + "()'. Available operators: " + ROOT_METHODS.slice().sort().join(', '), 'method');
+    if (n.target && !has(VALUE_METHODS, n.name)) throw new SpelError("unknown method '" + n.name + "()' on a value", 'method');
+  }
+  if (n.t === 'prop' && !n.target && n.name !== 'payload' && n.name !== 'headers')
+    throw new SpelError("unknown property '" + n.name + "'. Use payload.… or headers['…'], or call an operator such as anyOf('path', …)", 'method');
+  kids(n).forEach(checkMethods);
+}
+function compileSpel(spel) {
+  const src = String(spel == null ? '' : spel).trim();
+  if (!src) throw new SpelError('SpEL filter is empty', 'syntax');
+  const ast = parse(src);
+  checkMethods(ast);
+  let r = null;
+  try { r = evaluate(ast, {}, {}, null); }
+  catch (e) { if (e instanceof SpelError && (e.kind === 'arg' || e.kind === 'method')) throw e; }
+  if (r != null && typeof r !== 'boolean') throw new SpelError('SpEL filter must return a boolean but returned ' + typeName(r) + ' (' + r + ')', 'type');
+  return { src, ast };
+}
+function run(compiled, payload, headers) {
+  const trace = new Map();
+  const r = evaluate(compiled.ast, payload, headers, trace);
+  if (r != null && typeof r !== 'boolean') throw new SpelError('filter returned ' + typeName(r) + ', expected a boolean');
+  return { result: r === true, trace };
+}
+const NON_TERM = { value: 1, values: 1 };
+function propPath(n) {
+  const names = [];
+  while (n && (n.t === 'prop' || n.t === 'index')) {
+    if (n.t === 'prop') names.unshift(n.name);
+    else if (n.idx.t === 'lit' && typeof n.idx.v === 'string') names.unshift(n.idx.v); else return '';
+    n = n.target;
+  }
+  return names[0] === 'payload' ? names.slice(1).join('.') : '';
+}
+function termsOf(compiled) {
+  const out = [];
+  (function w(n) {
+    const isCall = n.t === 'call' && !n.target && !NON_TERM[n.name];
+    const isRel = n.t === 'bin' && REL[n.op];
+    if (isCall || isRel) {
+      let path = '';
+      if (isCall && n.args[0] && n.args[0].t === 'lit' && typeof n.args[0].v === 'string') path = n.args[0].v;
+      if (isRel) path = propPath(n.l) || propPath(n.r) || (n.l.t === 'call' && n.l.args[0] && n.l.args[0].v) || '';
+      out.push({ node: n, src: compiled.src.slice(n.s, n.e), path: typeof path === 'string' ? path : '' });
+      return;
+    }
+    kids(n).forEach(w);
+  })(compiled.ast);
+  return out;
+}
+
+/* ---------- SNS filter policy → SpEL (port of SnsFilterPolicyCompiler) ---------- */
+function lit(v) {
+  if (v === null) return 'null';
+  if (typeof v === 'string') return "'" + v.replace(/'/g, "''") + "'";
+  if (typeof v === 'boolean') return String(v);
+  if (typeof v === 'number') return Number.isInteger(v) ? (Math.abs(v) > 2147483647 ? v + 'L' : String(v)) : String(v);
+  throw new SpelError('unsupported literal type: ' + typeof v, 'policy');
+}
+const group = (parts, op) => parts.length === 1 ? parts[0] : '(' + parts.join(op) + ')';
+function snsCompile(json) {
+  let policy;
+  try { policy = JSON.parse(json); } catch (e) { throw new SpelError('SNS filter policy is not a valid JSON object: ' + e.message, 'policy'); }
+  if (!isObj(policy) || !Object.keys(policy).length) throw new SpelError('SNS filter policy must contain at least one key', 'policy');
+  return compileObject(policy, '', true);
+}
+function compileObject(node, prefix, top) {
+  const conj = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '$or') {
+      if (!Array.isArray(value) || value.length < 2) throw new SpelError('"$or" must be an array of at least two policy objects', 'policy');
+      conj.push(group(value.map(alt => { if (!isObj(alt)) throw new SpelError('every "$or" alternative must be a JSON object', 'policy'); return compileObject(alt, prefix, false); }), ' or '));
+      continue;
+    }
+    const path = prefix ? prefix + '.' + key : key;
+    if (isObj(value)) { if (!Object.keys(value).length) throw new SpelError("key '" + path + "' is an empty object", 'policy'); conj.push(compileObject(value, path, false)); }
+    else if (Array.isArray(value)) conj.push(compileValueList(path, value));
+    else conj.push(compileValueList(path, [value]));
+  }
+  const joined = conj.join(top ? '\n  and ' : ' and ');
+  return (!top && conj.length > 1) ? '(' + joined + ')' : joined;
+}
+function compileValueList(path, values) {
+  if (!values.length) throw new SpelError("key '" + path + "' has an empty value array", 'policy');
+  const scalars = [], dis = [];
+  for (const v of values) {
+    if (isObj(v)) dis.push(compileOperator(path, v));
+    else if (Array.isArray(v)) throw new SpelError("key '" + path + "': nested arrays are not valid in a filter policy", 'policy');
+    else scalars.push(lit(v));
+  }
+  if (scalars.length) dis.unshift('anyOf(' + lit(path) + ', ' + scalars.join(', ') + ')');
+  return group(dis, ' or ');
+}
+function strArg(path, name, arg) { if (typeof arg !== 'string') throw new SpelError("key '" + path + "': \"" + name + '" expects a string', 'policy'); return lit(arg); }
+function compileOperator(path, op) {
+  const keys = Object.keys(op);
+  if (keys.length !== 1) throw new SpelError("key '" + path + "': each operator object must have exactly one key, got [" + keys.join(', ') + ']', 'policy');
+  const name = keys[0], arg = op[name], p = lit(path);
+  switch (name) {
+    case 'exists': if (typeof arg !== 'boolean') throw new SpelError("key '" + path + "': \"exists\" expects true or false", 'policy'); return arg ? 'exists(' + p + ')' : 'absent(' + p + ')';
+    case 'prefix': return 'prefix(' + p + ', ' + strArg(path, name, arg) + ')';
+    case 'suffix': return 'suffix(' + p + ', ' + strArg(path, name, arg) + ')';
+    case 'wildcard': return 'wildcard(' + p + ', ' + strArg(path, name, arg) + ')';
+    case 'equals-ignore-case': return 'equalsIgnoreCase(' + p + ', ' + strArg(path, name, arg) + ')';
+    case 'cidr': return 'cidr(' + p + ', ' + strArg(path, name, arg) + ')';
+    case 'numeric': {
+      if (!Array.isArray(arg) || !arg.length || arg.length % 2) throw new SpelError("key '" + path + "': \"numeric\" expects [op, value, (op, value)]", 'policy');
+      const a = [p];
+      for (let i = 0; i < arg.length; i += 2) {
+        if (!['=', '>', '>=', '<', '<='].includes(arg[i])) throw new SpelError("key '" + path + "': invalid numeric operator " + arg[i], 'policy');
+        if (typeof arg[i + 1] !== 'number') throw new SpelError("key '" + path + "': numeric bound must be a number", 'policy');
+        a.push(lit(arg[i]), lit(arg[i + 1]));
+      }
+      return 'numeric(' + a.join(', ') + ')';
+    }
+    case 'anything-but': {
+      if (isObj(arg)) {
+        const ik = Object.keys(arg); if (ik.length !== 1) throw new SpelError("key '" + path + "': \"anything-but\" object must have one key", 'policy');
+        const v = strArg(path, 'anything-but.' + ik[0], arg[ik[0]]);
+        if (ik[0] === 'prefix') return 'anythingButPrefix(' + p + ', ' + v + ')';
+        if (ik[0] === 'suffix') return 'anythingButSuffix(' + p + ', ' + v + ')';
+        if (ik[0] === 'wildcard') return 'anythingButWildcard(' + p + ', ' + v + ')';
+        throw new SpelError("key '" + path + "': unsupported anything-but operator \"" + ik[0] + '"', 'policy');
+      }
+      const ex = Array.isArray(arg) ? arg : [arg];
+      if (!ex.length) throw new SpelError("key '" + path + "': \"anything-but\" list is empty", 'policy');
+      for (const x of ex) if (isObj(x) || Array.isArray(x)) throw new SpelError("key '" + path + "': \"anything-but\" values must be scalars", 'policy');
+      return 'anythingBut(' + [p, ...ex.map(lit)].join(', ') + ')';
+    }
+    default: throw new SpelError("key '" + path + "': unsupported SNS operator \"" + name + '"', 'policy');
+  }
+}
+
+/* ---------- Solace topic matching: * = one level (or prefix*), > = one or more trailing levels ---------- */
+function topicMatches(sub, topic) {
+  const s = String(sub).split('/'), t = String(topic).split('/');
+  for (let i = 0; i < s.length; i++) {
+    const x = s[i];
+    if (x === '>') return i === s.length - 1 && t.length > i;
+    if (i >= t.length) return false;
+    if (x === '*') continue;
+    if (x.endsWith('*')) { if (!t[i].startsWith(x.slice(0, -1))) return false; continue; }
+    if (x !== t[i]) return false;
+  }
+  return s.length === t.length;
+}
+
+/* ---------- message body ---------- */
+function parseBody(raw) {
+  let v;
+  try { v = JSON.parse(raw); } catch (e) { return { body: null, err: 'not valid JSON' }; }
+  if (!isObj(v)) return { body: null, err: 'JSON, but not an object' };
+  return { body: v, err: null };
+}
+
+g.PF = { SpelError, compileSpel, run, termsOf, snsCompile, topicMatches, parseBody, isObj };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<!-- ======================================================================================
+     UI
+     ====================================================================================== -->
+<script id="ui">
+(function () {
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const D = ms => REDUCED ? ms * 0.25 : ms;
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+/* ---------- highlighters ---------- */
+function hlSpel(s) {
+  const re = /('(?:[^']|'')*'|"(?:[^"]|"")*")|\b(anyOf|anythingButPrefix|anythingButSuffix|anythingButWildcard|anythingBut|equalsIgnoreCase|exists|absent|prefix|suffix|wildcard|numeric|cidr|values|value)\b(?=\()|\b(and|or|not|true|false|null)\b|(\b\d+(?:\.\d+)?\b)/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(s))) {
+    out += esc(s.slice(last, m.index));
+    const cls = m[1] ? 's-str' : m[2] ? 's-fn' : m[3] ? 's-kw' : 's-num';
+    out += '<span class="' + cls + '">' + esc(m[0]) + '</span>'; last = m.index + m[0].length;
+  }
+  return out + esc(s.slice(last));
+}
+const CODE_INTERCEPTOR =
+`if (filter.matches(body))  return message;   // published to the flow's output-topic
+publishAck.complete(SUCCESS);               // so the input message is ACKed
+return null;                                // nothing is sent
+// consumer queue: topic subscription on output-topic`;
+
+/* ================================================================================
+   FLOW DEFINITIONS (transcribed from config/payload-filter-flows.yml)
+   ================================================================================ */
+const PRESETS = [
+  { id: 'cashmgt-earmark-cash-out', owner: 'psm-cashmgt', topics: ['psm/payments/platform-authorizations/>'], queues: ['psm-cashmgt.earmark-cash-out'], mode: 'sns',
+    sns: `{
+  "event_type": ["platform-authorization"],
+  "data": {
+    "category": ["AUTHORIZATION"],
+    "operation": ["CASH_OUT"],
+    "response_code": ["00"],
+    "metadata": {
+      "corporate_metadata": {
+        "earmark_id": [{ "exists": true }]
+      }
+    }
+  }
+}` },
+  { id: 'cashmgt-declined-cash-out', owner: 'psm-cashmgt', topics: ['psm/payments/platform-authorizations/>'], queues: ['psm-cashmgt.declined-cash-out'], mode: 'spel',
+    spel: `anyOf('event_type', 'platform-authorization')
+and anyOf('data.category', 'AUTHORIZATION')
+and anyOf('data.operation', 'CASH_OUT')
+and anythingBut('data.response_code', '00')` },
+  { id: 'banking-interest-bearing-account-authorization-registration', owner: 'psm-banking', topics: ['psm/payments/platform-authorizations/>'], queues: ['psm-banking.interest-bearing-account-authorization-registration'], mode: 'sns',
+    sns: `{
+  "data": {
+    "processing_code": ["110300"],
+    "category": ["AUTHORIZATION"]
+  }
+}` },
+  { id: 'banking-account-operations-purge', owner: 'psm-banking', topics: ['psm/accounts/status-changes/>'], queues: ['psm-banking.account-operations-purge', 'psm-audit.account-purges'], mode: 'spel',
+    spel: `payload.data?.new_status?.status == 'PURGE'` },
+  { id: 'creditcycle-credit-statement-transactions', owner: 'psm-creditcycle', topics: ['psm/transactions/transactions/>'], queues: ['psm-creditcycle.credit-statement-transactions'], mode: 'sns',
+    sns: `{
+  "data": {
+    "transaction_type": {
+      "is_credit": [true],
+      "statement_post": [true]
+    },
+    "origin": [{ "anything-but": ["MIGRATION"] }]
+  }
+}` },
+  { id: 'creditcycle-revolving-program-transactions', owner: 'psm-creditcycle', topics: ['psm/transactions/transactions/>'], queues: ['psm-creditcycle.revolving-program-transactions'], mode: 'spel',
+    spel: `numeric('data.program.program_type_id', '>=', 1, '<=', 3)
+and anythingBut('data.origin', 'MIGRATION')` },
+  { id: 'corporate-bank-available-balances', owner: 'psm-corporate', topics: ['psm/rules/availables/>'], queues: ['psm-corporate.bank-available-balances'], mode: 'sns',
+    sns: `{
+  "data": {
+    "caller": [{ "anything-but": ["NETWORK-TRANSACTIONS-API"] }]
+  }
+}` },
+  { id: 'corporate-key-accounts-authorizations', owner: 'psm-corporate', topics: ['psm/payments/platform-authorizations/>'], queues: ['psm-corporate.key-accounts-authorizations'], mode: 'sns',
+    sns: `{
+  "data": {
+    "org_id": ["ORG-0001", "ORG-0002", "ORG-0003", "ORG-0005", "ORG-0008", "ORG-0013",
+               "ORG-0021", "ORG-0034", "ORG-0055", "ORG-0089", "ORG-0144", "ORG-0233"]
+  }
+}` },
+  { id: 'instantpay-fps-inbound-payments', owner: 'psm-instantpay', topics: ['psm/instantpay/fps/>'], queues: ['psm-instantpay.fps-inbound-payments'], mode: 'spel',
+    spel: `anyOf('domain', 'FPS') and prefix('event_type', 'payment.received')` },
+  { id: 'instantpay-sepa-failures', owner: 'psm-instantpay', topics: ['psm/instantpay/sepa/>'], queues: ['psm-instantpay.sepa-failures'], mode: 'sns',
+    sns: `{
+  "domain": ["SEPA"],
+  "event_type": ["payment.failed", "payment.rejected"]
+}` },
+  { id: 'instantpay-high-value-payments', owner: 'psm-instantpay', topics: ['psm/instantpay/fps/>', 'psm/instantpay/bacs/>', 'psm/instantpay/sepa/>'], queues: ['psm-instantpay.high-value-payments'], mode: 'spel',
+    spel: `(anyOf('domain', 'FPS', 'BACS') and numeric('data.amount', '>=', 10000))
+or (anyOf('domain', 'SEPA') and numeric('data.amount', '>=', 15000))` },
+];
+function makeFlow(p) {
+  const f = { id: p.id, owner: p.owner, topics: p.topics.slice(), queues: p.queues.slice(), mode: p.mode, sns: p.sns || '', spelText: p.spel || '',
+    enabled: true, custom: !!p.custom, stats: { m: 0, f: 0, e: 0 }, last: '', lastCls: '', err: null, spel: '', compiled: null };
+  compileFlow(f); return f;
+}
+function compileFlow(f) {
+  f.err = null; f.spel = ''; f.compiled = null;
+  try {
+    f.spel = f.mode === 'sns' ? PF.snsCompile(f.sns) : f.spelText.trim();
+    f.compiled = PF.compileSpel(f.spel);
+  } catch (e) { f.err = e.message; }
+}
+
+/* ================================================================================
+   PART 1: ANIMATED WALKTHROUGH
+   ================================================================================ */
+const DEMO_MSG = {
+  event_id: 'evt-3fa91c07b2d4e6a8', event_type: 'platform-authorization',
+  data: { authorization_id: 'AUTH-48213', org_id: 'ORG-0005', category: 'AUTHORIZATION', operation: 'CASH_OUT', response_code: '00',
+    processing_code: '000000', amount: 1250.5, currency: 'GBP',
+    metadata: { channel: 'ATM', corporate_metadata: { cost_centre: 'CC-12', earmark_id: 'EM-48213' } } },
+};
+const LANES = [
+  { pid: 'cashmgt-earmark-cash-out', q: 'earmark-cash-out', y: 90 },
+  { pid: 'cashmgt-declined-cash-out', q: 'declined-cash-out', y: 230 },
+  { pid: 'corporate-key-accounts-authorizations', q: 'key-accounts-authorizations', y: 370 },
+].map(l => { const p = PRESETS.find(x => x.id === l.pid); return Object.assign(l, { id: p.id, owner: p.owner, src: p.topics[0], out: 'psm/filtered/' + p.owner + '/' + l.q + '/v1', flow: makeFlow(p) }); });
+
+// Pre-compute what each flow decides for the demo message, using the JS port of the filter engine.
+LANES.forEach(l => {
+  const r = PF.run(l.flow.compiled, DEMO_MSG, {});
+  l.match = r.result;
+  l.terms = PF.termsOf(l.flow.compiled).map(t => ({ src: t.src, path: t.path, state: r.trace.has(t.node) ? (r.trace.get(t.node) ? 'ok' : 'ko') : 'skip' }));
+});
+
+const STEPS = [
+  { t: 'Publish', p: 'A publisher sends its normal JSON to its normal topic. It adds no filter attributes to topic levels or headers, and it never learns who consumes the event.',
+    code: 'publish("psm/payments/platform-authorizations/v1", json)\n// no filter attributes, no extra headers' },
+  { t: 'Fan out', p: 'Each business flow owns a durable input queue, pf.in.<flow>, with a topic subscription on the source topic. The broker makes one copy per flow, the way SNS makes one per subscription.',
+    code: 'queue pf.in.<flow-id>\n  subscription: psm/payments/platform-authorizations/>' },
+  { t: 'Evaluate', p: 'One MDK workflow per flow reads its queue, parses the JSON body and evaluates the flow\'s SpEL expression. An SNS filter policy is compiled to SpEL at start-up, so teams can paste their policy unchanged.',
+    code: 'anyOf(\'data.operation\', \'CASH_OUT\')   // true\nexists(\'data.metadata.corporate_metadata.earmark_id\')\nanythingBut(\'data.response_code\', \'00\')  // false' },
+  { t: 'Route', p: 'A match is republished to the flow\'s filtered topic. The consumer queue holds a topic subscription on that topic, so the broker places a copy in it. A non-match is dropped inside a producer interceptor: it completes the publish acknowledgement as a success and returns null, so the input message is ACKed and nothing is lost or redelivered.',
+    code: CODE_INTERCEPTOR },
+];
+
+let TOKEN = 0, cur = 3, playing = false, hasPlayed = false;
+const dgHost = $('#dgHost');
+
+function buildDiagram() {
+  let s = `<svg id="dg" viewBox="0 0 1190 460" role="img" aria-label="A message travels from a publisher to a source topic, is copied by topic subscriptions into one queue per flow, evaluated by a SpEL filter, and either republished to the flow's filtered topic, where a consumer queue subscribes to it, or dropped.">`;
+  s += `<rect class="frame" x="145" y="8" width="480" height="444" rx="18"/><text class="flabel" x="163" y="30">SOLACE BROKER</text>
+  <rect class="frame" x="640" y="8" width="226" height="444" rx="18"/><text class="flabel" x="658" y="30">PAYLOAD FILTER MI</text><text class="fsub" x="658" y="45">one MDK workflow per flow</text>
+  <rect class="frame" x="872" y="8" width="314" height="444" rx="18"/><text class="flabel" x="890" y="30">SOLACE BROKER</text>`;
+  // wires
+  s += `<path class="wire" id="wIn" d="M130,230 L170,230"/>`;
+  LANES.forEach((l, i) => {
+    const y = l.y;
+    const fan = y === 230 ? 'M360,230 L585,230' : `M360,230 C420,230 440,${y} 520,${y} L585,${y}`;
+    s += `<path class="wire" id="wF${i}" d="${fan}"/><path class="wire" id="wG${i}" d="M585,${y} L750,${y}"/>
+    <path class="wire" id="wO${i}" d="M750,${y} C820,${y} 830,${y - 42} 885,${y - 42} L1030,${y - 42}"/>
+    <path class="wire" id="wU${i}" d="M1030,${y - 30} L1030,${y - 8}"/><path class="wire hid" id="wS${i}" d="M1030,${y - 42} L1030,${y - 8} L1150,${y + 14}"/>`;
+  });
+  // nodes
+  s += `<g class="node" id="nPub"><rect x="10" y="190" width="120" height="80" rx="12"/><text class="tit" x="70" y="226" text-anchor="middle">psm-payments</text><text class="t2" x="70" y="244" text-anchor="middle">publisher, unchanged</text></g>`;
+  s += `<text class="flabel" x="170" y="198">SOURCE TOPIC</text>
+  <g class="node" id="nTopic"><rect x="170" y="208" width="190" height="44" rx="10"/><text class="t1" x="265" y="227" text-anchor="middle">psm/payments/</text><text class="t1" x="265" y="241" text-anchor="middle">platform-authorizations/v1</text></g>`;
+  LANES.forEach((l, i) => {
+    const y = l.y;
+    s += `<g class="node" id="nQ${i}"><rect x="395" y="${y - 25}" width="210" height="50" rx="10"/><text class="t2" x="410" y="${y - 12}">pf.in.</text><text class="t1" x="410" y="${y + 1}" style="font-size:8.8px">${esc(l.id)}</text><text class="sb" x="410" y="${y + 16}">◂ ${esc(l.src)}</text></g>
+    <g class="qb" id="qb${i}"><circle cx="605" cy="${y - 25}" r="9"/><text x="605" y="${y - 21.5}">1</text></g>
+    <g class="gate" id="gt${i}"><rect x="700" y="${y - 22}" width="100" height="44" rx="9"/><text class="gt" x="750" y="${y - 2}" text-anchor="middle">SpEL</text><text class="t2" x="750" y="${y + 13}" text-anchor="middle">${l.flow.mode === 'sns' ? 'from SNS policy' : 'expression'}</text></g>
+    <g class="vd" id="vd${i}"><circle cx="800" cy="${y - 22}" r="11"/><text x="800" y="${y - 18}">✓</text></g>
+    <text class="ct" id="ct${i}" x="750" y="${y + 40}">matched 0 · filtered 0</text>
+    <text class="dn" id="dn${i}" x="750" y="${y + 54}">ACK, not published</text>
+    <g class="node" id="nT${i}"><rect x="885" y="${y - 54}" width="290" height="24" rx="8"/><text class="t1" x="897" y="${y - 38.5}" style="font-size:7.8px">${esc(l.out)}</text></g>
+    <text class="sublab" x="1040" y="${y - 15}">topic-to-queue subscription</text>
+    <g class="node" id="nC${i}"><rect x="885" y="${y - 8}" width="290" height="42" rx="10"/><text class="t2" x="900" y="${y + 7}">${esc(l.owner)}.</text><text class="t1" x="900" y="${y + 22}">${esc(l.q)}</text></g>`;
+  });
+  s += `<g id="pkts"></g></svg>`;
+  dgHost.innerHTML = s;
+}
+buildDiagram();
+const dg = $('#dg'), pktLayer = $('#pkts');
+const el = id => document.getElementById(id);
+const wire = id => el(id);
+
+/* animation primitives; every awaited step returns false when the walkthrough was interrupted */
+function raf(dur, fn, tok) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    (function f(now) {
+      if (tok !== TOKEN) { res(false); return; }
+      const k = Math.min(1, (now - t0) / dur); fn(k);
+      if (k < 1) requestAnimationFrame(f); else res(true);
+    })(t0);
+  });
+}
+const wait = (ms, tok) => raf(D(ms), () => {}, tok);
+const ease = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+function spawn(x, y, cls) {
+  const g = document.createElementNS(SVGNS, 'g');
+  g.setAttribute('class', 'pkt ' + (cls || '')); g.setAttribute('transform', `translate(${x},${y})`);
+  g.innerHTML = '<rect x="-8" y="-5.5" width="16" height="11" rx="2.5"/><path d="M-8,-5.5 L0,1 L8,-5.5"/>';
+  pktLayer.appendChild(g); return g;
+}
+const place = (g, x, y) => g.setAttribute('transform', `translate(${x},${y})`);
+function move(g, path, dur, tok) {
+  const len = path.getTotalLength();
+  return raf(D(dur), k => { const pt = path.getPointAtLength(len * ease(k)); place(g, pt.x, pt.y); }, tok);
+}
+const setWire = (id, on) => wire(id).classList.toggle('on', on);
+const node = (id, c, on) => el(id).classList.toggle(c || 'on', on !== false);
+
+function resetScene() {
+  pktLayer.innerHTML = '';
+  dg.querySelectorAll('.wire').forEach(w => w.classList.remove('on'));
+  dg.querySelectorAll('.node').forEach(n => n.classList.remove('on', 'good'));
+  LANES.forEach((l, i) => {
+    el('gt' + i).setAttribute('class', 'gate'); el('vd' + i).setAttribute('class', 'vd'); el('qb' + i).setAttribute('class', 'qb');
+    el('dn' + i).setAttribute('class', 'dn'); setCount(i, 0, 0);
+  });
+  cardState = LANES.map(() => ({ shown: 0, done: false })); renderCards(); clearHits();
+}
+function setCount(i, m, f) { el('ct' + i).textContent = `matched ${m} · filtered ${f}`; }
+function setVerdict(i) {
+  const l = LANES[i];
+  el('gt' + i).setAttribute('class', 'gate ' + (l.match ? 'ok' : 'ko'));
+  const v = el('vd' + i); v.setAttribute('class', 'vd show ' + (l.match ? 'ok' : 'ko')); v.querySelector('text').textContent = l.match ? '✓' : '✗';
+}
+const qBadge = (i, txt) => { const b = el('qb' + i); b.classList.add('show'); b.querySelector('text').textContent = txt; };
+
+/* message card with per-line paths so evaluated terms can light up the fields they touched */
+function jsonLines(obj) {
+  const lines = [];
+  (function w(v, path, ind, key, comma) {
+    const pad = '  '.repeat(ind), k = key !== null ? `<span class="s-key">"${esc(key)}"</span>: ` : '';
+    if (PF.isObj(v)) {
+      lines.push({ path, html: pad + k + '{' });
+      const ks = Object.keys(v);
+      ks.forEach((kk, i) => w(v[kk], path ? path + '.' + kk : kk, ind + 1, kk, i < ks.length - 1));
+      lines.push({ path: null, html: pad + '}' + (comma ? ',' : '') });
+    } else {
+      const val = typeof v === 'string' ? `<span class="s-str">"${esc(v)}"</span>` : `<span class="s-num">${esc(JSON.stringify(v))}</span>`;
+      lines.push({ path, html: pad + k + val + (comma ? ',' : '') });
+    }
+  })(obj, '', 0, null, false);
+  return lines;
+}
+$('#jsonCard').innerHTML = jsonLines(DEMO_MSG).map(l => `<div class="jl" data-path="${esc(l.path || '')}">${l.html}</div>`).join('');
+function flash(path, ok) {
+  if (!path) return;
+  $('#jsonCard').querySelectorAll('.jl').forEach(n => {
+    const p = n.dataset.path; if (!p) return;
+    if (p === path || p.startsWith(path + '.')) { n.classList.remove('hit-ok', 'hit-ko'); n.classList.add(ok ? 'hit-ok' : 'hit-ko'); }
+  });
+}
+function clearHits() { $('#jsonCard').querySelectorAll('.jl').forEach(n => n.classList.remove('hit-ok', 'hit-ko')); }
+
+/* evaluation cards */
+let cardState = [];
+function renderCards() {
+  $('#evalCards').innerHTML = LANES.map((l, i) => {
+    const st = cardState[i] || { shown: 0, done: false };
+    const terms = l.terms.map((t, j) => {
+      const state = j < st.shown ? t.state : 'pend';
+      const mark = state === 'ok' ? '✓' : state === 'ko' ? '✗' : state === 'skip' ? '–' : '·';
+      const shown = t.src.length > 54 ? t.src.slice(0, 52) + '…' : t.src;
+      return `<span class="term ${state}" title="${esc(t.src)}"><i>${mark}</i><span>${hlSpel(shown)}</span></span>`;
+    }).join('');
+    const verdict = st.done ? (l.match ? '<b class="y">Match.</b> Republished to the filtered topic.' : '<b class="n">No match.</b> ACKed and dropped, nothing published.') : 'Waiting for the copy…';
+    return `<div class="ecard ${st.done ? (l.match ? 'match' : 'nomatch') : ''}"><header><b>${esc(l.id)}</b><span class="tag">${l.flow.mode === 'sns' ? 'SNS policy' : 'SpEL'}</span></header>
+      <div class="terms">${terms}</div><div class="verdict-line">${verdict}</div></div>`;
+  }).join('');
+}
+
+function endState(n) {   // draws the scene exactly as it stands at the START of step n (4 = finished)
+  resetScene();
+  if (n === 0) return;
+  setWire('wIn', n === 0);
+  node('nPub', 'on', false);
+  if (n >= 1) node('nTopic');
+  if (n >= 2) { LANES.forEach((l, i) => { qBadge(i, '1'); node('nQ' + i); spawn(585, l.y); }); }
+  if (n >= 3) {
+    pktLayer.innerHTML = '';
+    LANES.forEach((l, i) => { setVerdict(i); spawn(750, l.y, 'big'); });
+    cardState = LANES.map(l => ({ shown: l.terms.length, done: true })); renderCards();
+    LANES.forEach(l => l.terms.forEach(t => flash(t.path, t.state === 'ok')));
+  }
+  if (n >= 4) {
+    pktLayer.innerHTML = '';
+    LANES.forEach((l, i) => {
+      setCount(i, l.match ? 1 : 0, l.match ? 0 : 1);
+      if (l.match) { spawn(1150, l.y + 14, 'ok'); node('nT' + i, 'good'); node('nC' + i, 'good'); } else el('dn' + i).classList.add('show');
+    });
+  }
+}
+
+const STEP_RUN = [
+  async tok => {   // 1 publish
+    endState(0); node('nPub'); setWire('wIn', true);
+    const p = spawn(70, 230); if (!await move(p, wire('wIn'), 700, tok)) return false;
+    node('nTopic'); setWire('wIn', false); place(p, 265, 230); return wait(300, tok);
+  },
+  async tok => {   // 2 fan out
+    endState(1); const orig = spawn(265, 230); node('nTopic');
+    LANES.forEach((l, i) => setWire('wF' + i, true));
+    if (!await wait(250, tok)) return false;
+    const copies = LANES.map(l => spawn(265, 230));
+    orig.remove();
+    const done = await Promise.all(copies.map((c, i) => move(c, wire('wF' + i), 950, tok)));
+    if (done.includes(false)) return false;
+    LANES.forEach((l, i) => { node('nQ' + i); qBadge(i, '1'); setWire('wF' + i, false); });
+    return wait(350, tok);
+  },
+  async tok => {   // 3 evaluate
+    endState(2);
+    const pk = [...pktLayer.children];
+    const res = await Promise.all(LANES.map(async (l, i) => {
+      setWire('wG' + i, true);
+      if (!await move(pk[i], wire('wG' + i), 800, tok)) return false;
+      setWire('wG' + i, false); el('qb' + i).classList.remove('show');
+      el('gt' + i).setAttribute('class', 'gate eval');
+      for (let j = 0; j < l.terms.length; j++) {
+        if (!await wait(450, tok)) return false;
+        cardState[i].shown = j + 1; renderCards(); flash(l.terms[j].path, l.terms[j].state === 'ok');
+      }
+      if (!await wait(450, tok)) return false;
+      setVerdict(i); cardState[i].done = true; renderCards(); return true;
+    }));
+    return !res.includes(false) && wait(300, tok);
+  },
+  async tok => {   // 4 route
+    endState(3);
+    const pk = [...pktLayer.children];
+    const res = await Promise.all(LANES.map(async (l, i) => {
+      if (l.match) {
+        pk[i].setAttribute('class', 'pkt ok'); setWire('wO' + i, true);
+        if (!await move(pk[i], wire('wO' + i), 900, tok)) return false;
+        setWire('wO' + i, false); node('nT' + i, 'good');
+        if (!await wait(350, tok)) return false;
+        setWire('wU' + i, true);
+        if (!await move(pk[i], wire('wS' + i), 700, tok)) return false;
+        setWire('wU' + i, false); node('nC' + i, 'good'); setCount(i, 1, 0);
+      } else {
+        pk[i].setAttribute('class', 'pkt ko'); if (!await wait(350, tok)) return false;
+        const x = 750;
+        if (!await raf(D(700), k => { place(pk[i], x, l.y + 44 * ease(k)); pk[i].style.opacity = String(1 - k); }, tok)) return false;
+        pk[i].remove(); el('dn' + i).classList.add('show'); setCount(i, 0, 1);
+        node('nQ' + i, 'on', true);
+      }
+      return true;
+    }));
+    return !res.includes(false);
+  },
+];
+
+function setStep(n) {
+  cur = n;
+  document.querySelectorAll('#steps .pill').forEach((b, i) => { if (i === n) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  $('#capT').textContent = STEPS[n].t; $('#capP').textContent = STEPS[n].p; $('#capCode').innerHTML = hlSpel(STEPS[n].code);
+}
+async function goto(n, chain) {
+  const tok = ++TOKEN; playing = !!chain; $('#play').textContent = chain ? '■ Stop' : '▶ Play all';
+  for (let i = n; i < STEPS.length; i++) {
+    setStep(i);
+    const ok = await STEP_RUN[i](tok);
+    if (!ok) return;
+    if (!chain) break;
+    if (!await wait(700, tok)) return;
+  }
+  hasPlayed = true;
+  if (chain || tok === TOKEN) { playing = false; $('#play').textContent = '▶ Replay'; }
+}
+$('#steps').innerHTML = STEPS.map((s, i) => `<button class="pill" type="button" role="tab" data-i="${i}"><b>${i + 1}</b>${s.t}</button>`).join('');
+$('#steps').addEventListener('click', e => { const b = e.target.closest('.pill'); if (b) goto(+b.dataset.i, false); });
+$('#prev').addEventListener('click', () => goto(Math.max(0, cur - 1), false));
+$('#next').addEventListener('click', () => goto(Math.min(STEPS.length - 1, cur + 1), false));
+$('#play').addEventListener('click', () => { if (playing) { TOKEN++; playing = false; $('#play').textContent = '▶ Play all'; endState(4); setStep(3); } else goto(0, true); });
+
+// still frame at rest: finished state. Autoplay once when the walkthrough scrolls into view.
+endState(4); setStep(3); $('#play').textContent = '▶ Play all';
+if ('IntersectionObserver' in window && !REDUCED) {
+  const io = new IntersectionObserver(es => { if (es[0].isIntersecting && !hasPlayed && !playing) { io.disconnect(); goto(0, true); } }, { threshold: .45 });
+  io.observe($('.stage'));
+}
+
+/* ================================================================================
+   PART 2: HOW CONFIG CHANGES SHIP (read-only explanation)
+   ================================================================================ */
+const KEYS = '"ORG-0001", "ORG-0002", … "ORG-0233"';
+const SCEN = [
+  { k: 'Change a filter',
+    t: 'A team widens its allow-list',
+    p: 'psm-corporate adds one organisation to the key-accounts flow. Only the filter text changes. The flow keeps its id, its input queue and its consumer queue.',
+    diff: [[' ', '- id: corporate-key-accounts-authorizations'], [' ', '  source-topics: ["psm/payments/platform-authorizations/>"]'], [' ', '  filter:'], [' ', '    sns-policy: |'], [' ', '      { "data": {'], ['-', '          "org_id": [' + KEYS + ']'], ['+', '          "org_id": [' + KEYS + ', "ORG-0377"]'], [' ', '      } }']],
+    steps: ['<b>Edit the filter</b> in <code>filter.sns-policy</code> or <code>filter.spel</code>. A policy copied from AWS can be pasted unchanged.',
+      '<b>Validate offline</b> with <code>scripts/harness.sh validate</code>. It compiles every filter and prints the expected match rate on generated traffic. A typo or unsupported operator fails here.',
+      '<b>Roll the MI</b>, one instance at a time if you run several. Messages wait in <code>pf.in.&lt;flow&gt;</code> while an instance restarts.',
+      '<b>Smoke test</b> with <code>scripts/harness.sh samples</code> on a non-production broker, then check the effective SpEL at <code>/actuator/payloadfilters</code>.'],
+    touch: [['Publisher', 'none', 'untouched'], ['Source topic', 'none', 'untouched'], ['Flow YAML', 'edit', 'one filter edited'], ['MI instance', 'buf', 'restarts, queue buffers'], ['Input queue', 'none', 'same queue, keeps buffering'], ['Consumer queue', 'none', 'untouched'], ['Other flows', 'none', 'unchanged']] },
+  { k: 'Add a flow',
+    t: 'A new consumer wants its own stream',
+    p: 'psm-cashmgt wants large EUR cash-outs on a queue of its own. This is one new entry in the file. It becomes a new input queue and a new MDK workflow, and no existing flow changes.',
+    diff: [['+', '- id: cashmgt-large-eur-cash-out'], ['+', '  owner: psm-cashmgt'], ['+', '  source-topics:'], ['+', '    - "psm/payments/platform-authorizations/>"'], ['+', '  output-topic: "psm/filtered/psm-cashmgt/large-eur-cash-out/v1"'], ['+', '  filter:'], ['+', '    spel: >'], ['+', "      anyOf('data.operation', 'CASH_OUT') and anyOf('data.currency', 'EUR')"], ['+', "      and numeric('data.amount', '>', 500)"], ['+', '  consumer-queues:'], ['+', '    - "psm-cashmgt.large-eur-cash-out"']],
+    steps: ['<b>Append the flow</b> with a unique <code>id</code> (letters, digits, <code>.</code> <code>_</code> <code>-</code>), its <code>source-topics</code>, an <code>output-topic</code> without wildcards, and one filter.',
+      '<b>Validate offline</b> with <code>harness validate</code>.',
+      '<b>Create the consumer queue</b> subscribed to the output topic, using <code>harness provision</code> or your own tooling. Doing this first means no matching message is published to a topic nobody listens to yet.',
+      '<b>Roll the MI.</b> At start-up it creates <code>pf.in.cashmgt-large-eur-cash-out</code> with the source-topic subscription and starts the new workflow. New flows are appended, so existing workflow positions stay stable.'],
+    touch: [['Publisher', 'none', 'untouched'], ['Source topic', 'none', 'untouched'], ['Flow YAML', 'new', 'one entry added'], ['MI instance', 'buf', 'restarts, queues buffer'], ['Input queue', 'new', 'pf.in.<id> created'], ['Consumer queue', 'new', 'created for the team'], ['Other flows', 'none', 'unchanged']] },
+  { k: 'Add a consumer',
+    t: 'A second team wants the same filtered stream',
+    p: 'psm-audit wants every account purge as well. The filtered topic already carries exactly those messages, so the new queue simply subscribes to it. The filter does not run a second time.',
+    diff: [[' ', '- id: banking-account-operations-purge'], [' ', '  output-topic: "psm/filtered/psm-banking/account-operations-purge/v1"'], [' ', '  consumer-queues:'], [' ', '    - "psm-banking.account-operations-purge"'], ['+', '    - "psm-audit.account-purges"']],
+    steps: ['<b>Create the queue</b> <code>psm-audit.account-purges</code> on the broker.',
+      '<b>Subscribe it</b> to <code>psm/filtered/psm-banking/account-operations-purge/v1</code>. The broker now delivers a copy to both queues, like two SQS queues on one SNS topic.',
+      '<b>Optionally record it</b> in <code>consumer-queues</code>. That list is used by the harness and provisioning, so the MI itself needs no change and no restart.'],
+    touch: [['Publisher', 'none', 'untouched'], ['Source topic', 'none', 'untouched'], ['Flow YAML', 'edit', 'optional note only'], ['MI instance', 'none', 'no restart'], ['Input queue', 'none', 'untouched'], ['Consumer queue', 'new', 'one queue added'], ['Other flows', 'none', 'unchanged']] },
+  { k: 'Pause a flow',
+    t: 'Stop a flow for a while',
+    p: 'A consumer is down for maintenance and the team wants its flow off. One line switches it off and the rest of the file stays as it is.',
+    diff: [[' ', '- id: instantpay-sepa-failures'], ['+', '  enabled: false'], [' ', '  source-topics: ["psm/instantpay/sepa/>"]']],
+    steps: ['<b>Set <code>enabled: false</code></b> on the flow. Its position in the file counts either way, so other workflows keep their numbers.',
+      '<b>Validate and roll the MI.</b> No workflow starts for the paused flow.',
+      '<b>Watch the input queue.</b> It keeps buffering copies for as long as it exists. Set a quota, or delete it if the pause will be long.',
+      '<b>Resume</b> by removing the line and rolling again. The backlog is evaluated with whatever filter is then in the file.'],
+    touch: [['Publisher', 'none', 'untouched'], ['Source topic', 'none', 'untouched'], ['Flow YAML', 'edit', 'one line'], ['MI instance', 'buf', 'restarts, queues buffer'], ['Input queue', 'buf', 'keeps growing while paused'], ['Consumer queue', 'none', 'receives nothing new'], ['Other flows', 'none', 'unchanged']] },
+];
+function setScenario(i) {
+  const s = SCEN[i];
+  document.querySelectorAll('#scTabs .pill').forEach((b, j) => b.setAttribute('aria-selected', j === i));
+  document.querySelectorAll('#scTabs .pill').forEach((b, j) => { if (j === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  $('#scT').textContent = s.t; $('#scP').textContent = s.p;
+  $('#scDiff').innerHTML = s.diff.map(([m, line]) => `<span class="ln ${m === '+' ? 'add' : m === '-' ? 'del' : ''}">${esc(m === ' ' ? '  ' : m + ' ')}${hlSpel(line)}</span>`).join('');
+  $('#scSteps').innerHTML = s.steps.map(x => `<li><span>${x}</span></li>`).join('');
+  $('#scTouch').innerHTML = s.touch.map(([a, c, n], j) => `<div class="tr ${c}${j === 0 ? ' first' : ''}"><span>${esc(a)}</span><em>${esc(n)}</em></div>`).join('');
+}
+$('#scTabs').innerHTML = SCEN.map((s, i) => `<button class="pill plain" type="button" role="tab" data-i="${i}">${esc(s.k)}</button>`).join('');
+$('#scTabs').addEventListener('click', e => { const b = e.target.closest('.pill'); if (b) setScenario(+b.dataset.i); });
+setScenario(0);
+
+/* ----- adding a filter, end to end (scripted, read-only) ----- */
+const NEW_ID = 'cashmgt-large-eur-cash-out';
+const NEW_SPEL = "anyOf('data.operation', 'CASH_OUT') and anyOf('data.currency', 'EUR') and numeric('data.amount', '>', 500)";
+const NEW_FLOW = makeFlow({ id: NEW_ID, owner: 'psm-cashmgt', topics: ['psm/payments/platform-authorizations/>'], queues: ['psm-cashmgt.large-eur-cash-out'], mode: 'spel', spel: NEW_SPEL });
+const NEW_YAML = SCEN[1].diff.map(d => '    ' + d[1]);
+const mkAuth = (op, cur, amt) => ({ event_type: 'platform-authorization', data: { authorization_id: 'AUTH-61002', org_id: 'ORG-0450', category: 'AUTHORIZATION', operation: op, response_code: '00', processing_code: '000000', amount: amt, currency: cur, metadata: { channel: 'ATM', corporate_metadata: { cost_centre: 'CC-7' } } } });
+const AF_MSGS = [{ label: 'CASH_OUT · EUR · 750.00', body: mkAuth('CASH_OUT', 'EUR', 750) }, { label: 'CASH_OUT · GBP · 750.00', body: mkAuth('CASH_OUT', 'GBP', 750) }];
+const AF_LANES = [
+  { id: 'cashmgt-earmark-cash-out', q: 'psm-cashmgt.earmark-cash-out', out: 'psm/filtered/psm-cashmgt/earmark-cash-out/v1', flow: makeFlow(PRESETS[0]), m: 0, f: 0 },
+  { id: 'corporate-key-accounts-authorizations', q: 'psm-corporate.key-accounts-authorizations', out: 'psm/filtered/psm-corporate/key-accounts-authorizations/v1', flow: makeFlow(PRESETS.find(p => p.id === 'corporate-key-accounts-authorizations')), m: 0, f: 0 },
+  { id: NEW_ID, q: 'psm-cashmgt.large-eur-cash-out', out: 'psm/filtered/psm-cashmgt/large-eur-cash-out/v1', flow: NEW_FLOW, m: 0, f: 0, isNew: true },
+];
+// expected selectivity on generated traffic (platform-authorizations are 40% of the mix)
+const SELECT = (() => {
+  let s = 20260101; const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const pick = (v, w) => { let x = rnd() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < v.length; i++) { x -= w[i]; if (x < 0) return v[i]; } return v[v.length - 1]; };
+  let input = 0, matched = 0;
+  for (let i = 0; i < 20000; i++) {
+    if (rnd() >= 0.4) continue; input++;
+    const b = mkAuth(pick(['CASH_OUT', 'PURCHASE', 'CASH_IN', 'REFUND'], [30, 50, 10, 10]), rnd() < .5 ? 'GBP' : 'EUR', Math.round((1 + rnd() * 4999) * 100) / 100);
+    if (PF.run(NEW_FLOW.compiled, b, {}).result) matched++;
+  }
+  return { input, matched, rate: 100 * matched / input };
+})();
+const BROKER = 'tcps://your-broker.messaging.solace.cloud:55443';
+const pad = (s, n) => String(s).padEnd(n), lpad = (s, n) => String(s).padStart(n);
+const AFSTEPS = [
+  { t: 'Write the flow', title: 'config/payload-filter-flows.yml', who: 'consumer team',
+    p: 'The new flow is appended to the file. It names the source topic it listens to, the filtered topic it publishes matches to, one filter, and the queue the team will read from. Nothing in the publisher is edited.',
+    lines: () => [{ c: 'cmt', x: '  # ... 11 existing flows, unchanged ...' }, ...NEW_YAML.map(x => ({ c: 'add', x: '+' + x.slice(1) }))] },
+  { t: 'Validate offline', title: 'terminal', who: 'consumer team',
+    p: 'harness validate compiles every filter without a broker and runs 20,000 generated events through them. A typo, an unknown operator or a bad policy fails here, and a filter that matches nothing or everything shows up in the rate.',
+    lines: () => [
+      { c: 'cmd', x: 'scripts/harness.sh validate' }, { c: '', x: '' },
+      { c: '', x: 'All 12 flow filters compiled successfully.' },
+      { c: '', x: 'Expected selectivity over 20000 generated source events:' }, { c: '', x: '' },
+      { c: '', x: '| ' + pad('flow', 40) + ' | filter | ' + lpad('input', 6) + ' | ' + lpad('matched', 7) + ' | ' + lpad('rate', 6) + ' |' },
+      { c: 'cmt', x: '| ' + pad('... 11 existing flows ...', 40) + ' |        |        |         |        |' },
+      { c: 'hl', x: '| ' + pad(NEW_ID, 40) + ' | ' + pad('spel', 6) + ' | ' + lpad(SELECT.input, 6) + ' | ' + lpad(SELECT.matched, 7) + ' | ' + lpad(SELECT.rate.toFixed(1) + '%', 6) + ' |' },
+      { c: '', x: '' }, { c: '', x: 'Effective SpEL per flow:' }, { c: 'hl', x: '  ' + NEW_ID + ':' }, { c: 'hl', x: '      ' + NEW_SPEL }] },
+  { t: 'Create the queue', title: 'terminal', who: 'consumer team or operations',
+    p: 'The team needs a queue that listens to the new filtered topic. It is created before the MI restarts, so the first matching message already has somewhere to land. Operations can do this with their own tooling.',
+    lines: () => [
+      { c: 'cmd', x: 'scripts/harness.sh provision' }, { c: '', x: 'Provisioning consumer queues (SQS equivalents) on ' + BROKER }, { c: '', x: '' },
+      { c: 'cmt', x: '# queue         psm-cashmgt.large-eur-cash-out' }, { c: 'cmt', x: '# subscribes to psm/filtered/psm-cashmgt/large-eur-cash-out/v1' }] },
+  { t: 'Roll the MI', title: 'terminal', who: 'operations',
+    p: 'On start-up the MI reads the file again, compiles the filters, and creates the input queue pf.in.<id> with its source-topic subscription. The new flow becomes workflow 11. The eleven existing workflows come back exactly as they were.',
+    lines: () => [
+      { c: 'cmd', x: 'scripts/run-mi.sh' }, { c: 'cmt', x: '  ...' },
+      { c: '', x: ' Payload Filter Micro-Integration: 12 business flow(s)' },
+      { c: 'cmt', x: ' [workflow 0] cashmgt-earmark-cash-out   (owner: psm-cashmgt)  ...' },
+      { c: 'cmt', x: ' ...' },
+      { c: 'hl', x: ' [workflow 11] ' + NEW_ID + '   (owner: psm-cashmgt)' },
+      { c: 'hl', x: '     source topics : [psm/payments/platform-authorizations/>]' },
+      { c: 'hl', x: '     input queue   : pf.in.' + NEW_ID + '   (binding input-11)' },
+      { c: 'hl', x: '     output topic  : psm/filtered/psm-cashmgt/large-eur-cash-out/v1   (binding output-11)' },
+      { c: 'hl', x: '     filter (spel) -> SpEL:' }, { c: 'hl', x: '        ' + NEW_SPEL }, { c: 'hl', x: '     on-error      : DROP' }] },
+  { t: 'It is live', title: 'terminal', who: 'MI log',
+    p: 'The publisher keeps publishing exactly as before. Each event now gets one more copy, in the new flow\'s queue. The filter says yes to the EUR cash-out and no to the GBP one, and the existing flows decide as they always did.',
+    lines: () => [
+      { c: 'cmt', x: '# the MI logs one line per flow every 10 s' }, { c: '', x: 'payload-filter stats:' },
+      { c: 'hl', x: '  ' + pad(NEW_ID, 42) + ' in=2 matched=1 filtered=1 errors=0 ...' }] },
+];
+const afTerm = $('#afTerm'), af = { tok: 0, cur: 4, playing: false, played: false };
+const afw = (ms, tok) => new Promise(r => setTimeout(() => r(tok === af.tok), REDUCED ? ms * .25 : ms));
+const lineHtml = (l, caret) => `<span class="tl ${l.c}">${l.c === 'cmd' || l.c === 'cmt' || l.c === 'add' || l.c === 'hl' || l.c === '' ? hlSpel(l.x) : esc(l.x)}${caret ? '<span class="caret"></span>' : ''}</span>`;
+function paintTerm(lines, caretLast) { afTerm.innerHTML = lines.map((l, i) => lineHtml(l, caretLast && i === lines.length - 1)).join(''); afTerm.scrollTop = afTerm.scrollHeight; }
+
+/* topology on the right */
+const SRC_TOPIC = 'psm/payments/platform-authorizations/>';
+const mid = (s, n) => s.length <= n ? s : s.slice(0, Math.ceil((n - 1) * .45)) + '…' + s.slice(-Math.floor((n - 1) * .55));
+function buildLanes() {
+  $('#afMsgs').innerHTML = AF_MSGS.map((m, i) => `<span class="tp-msg" id="afm${i}">${esc(m.label)}</span>`).join('');
+  $('#afLanes').innerHTML = AF_LANES.map((l, i) => `<div class="lane ${l.isNew ? 'new hide' : ''}" id="afl${i}">${l.isNew ? '<span class="newtag">NEW</span>' : ''}
+    <div class="lc q ${l.isNew ? 'ghost' : ''}"><span class="k">input queue</span><span class="n" title="pf.in.${esc(l.id)}">pf.in.${esc(l.id)}</span><span class="sub" title="topic subscription: ${esc(SRC_TOPIC)}">◂ ${esc(mid(SRC_TOPIC, 30))}</span></div><div class="lw"></div>
+    <div class="lc f ${l.isNew ? 'ghost' : ''}"><span class="k">SpEL filter</span><span class="cnt">matched 0 · filtered 0</span><b class="vd">✓</b></div><div class="lw"></div>
+    <div class="lc c ${l.isNew ? 'ghost' : ''}"><span class="k">consumer queue</span><span class="n" title="${esc(l.q)}">${esc(l.q)}</span><span class="sub" title="topic subscription: ${esc(l.out)}">◂ ${esc(mid(l.out, 30))}</span></div></div>`).join('') +
+    '<div class="legend"><b>◂</b> topic subscription. The broker copies every message published to that topic into the queue. Input queues subscribe to the source topic. Consumer queues subscribe to their flow\'s filtered topic.</div>' +
+    '<div class="placeholder" id="afPh">The new flow appears here once the MI loads it.</div>';
+}
+buildLanes();
+function laneLevel(lv) {   // 0 hidden · 1 consumer queue only · 2 complete
+  const lane = $('#afl2'); lane.classList.toggle('hide', lv === 0); $('#afPh').classList.toggle('hide', lv > 0);
+  lane.querySelector('.q').classList.toggle('ghost', lv < 2); lane.querySelector('.f').classList.toggle('ghost', lv < 2); lane.querySelector('.c').classList.toggle('ghost', lv < 1);
+}
+function laneCounts() { AF_LANES.forEach((l, i) => { $('#afl' + i + ' .cnt').textContent = `matched ${l.m} · filtered ${l.f}`; }); }
+function laneClear() { AF_LANES.forEach((l, i) => { l.m = l.f = 0; const v = $('#afl' + i + ' .vd'); v.className = 'vd'; }); laneCounts(); document.querySelectorAll('#afMsgs .tp-msg').forEach(m => m.classList.remove('on')); }
+const afLevel = n => n <= 2 ? 0 : n === 3 ? 1 : 2;
+function afPaint(n, full) {   // state at the START of step n (full = also its finished terminal text)
+  const s = AFSTEPS[n]; af.cur = n;
+  document.querySelectorAll('#afSteps .pill').forEach((b, i) => { if (i === n) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+  $('#afT').textContent = s.t; $('#afP').textContent = s.p; $('#afTitle').textContent = s.title; $('#afWho').textContent = s.who;
+  laneClear(); laneLevel(afLevel(n));
+  if (full) paintTerm(s.lines(), false);
+}
+function afFinal() {
+  afPaint(4, true); AF_LANES.forEach((l, i) => { const b = AF_MSGS.map(m => PF.run(l.flow.compiled, m.body, {}).result); l.m = b.filter(Boolean).length; l.f = b.length - l.m; });
+  laneCounts(); document.querySelectorAll('#afMsgs .tp-msg').forEach(m => m.classList.add('on'));
+}
+async function typeTerm(lines, tok) {
+  const shown = [];
+  for (const l of lines) {
+    if (l.c === 'cmd') {
+      const cur = { c: 'cmd', x: '' }; shown.push(cur);
+      for (const ch of l.x) { cur.x += ch; paintTerm(shown, true); if (!await afw(16, tok)) return false; }
+      if (!await afw(260, tok)) return false;
+    } else { shown.push(l); if (!await afw(l.c === 'add' ? 160 : 90, tok)) return false; }
+    paintTerm(shown, false);
+  }
+  return true;
+}
+function runDot(laneIdx, tok, match) {
+  return new Promise(res => {
+    if (REDUCED) { res(true); return; }
+    const lane = $('#afl' + laneIdx), q = lane.querySelector('.q'), f = lane.querySelector('.f'), c = lane.querySelector('.c');
+    const d = document.createElement('i'); d.className = 'dotx'; lane.appendChild(d);
+    const x0 = q.offsetLeft + q.offsetWidth - 6, x1 = f.offsetLeft + f.offsetWidth / 2 - 5, x2 = c.offsetLeft + 6;
+    const a = d.animate([{ transform: `translateX(${x0}px)` }, { transform: `translateX(${x1}px)` }], { duration: 650, easing: 'ease-in-out', fill: 'forwards' });
+    a.finished.then(() => {
+      if (tok !== af.tok) { d.remove(); return res(false); }
+      if (!match) { d.animate([{ transform: `translateX(${x1}px)`, opacity: 1 }, { transform: `translateX(${x1}px) translateY(14px)`, opacity: 0 }], { duration: 420, fill: 'forwards' }).finished.then(() => { d.remove(); res(true); }); return; }
+      d.classList.add('ok'); d.animate([{ transform: `translateX(${x1}px)` }, { transform: `translateX(${x2}px)` }], { duration: 650, easing: 'ease-in-out', fill: 'forwards' }).finished.then(() => { d.remove(); res(true); });
+    }).catch(() => { d.remove(); res(false); });
+  });
+}
+async function afRun(n, tok) {
+  afPaint(n, false); paintTerm([], false);
+  const s = AFSTEPS[n];
+  if (!await typeTerm(s.lines(), tok)) return false;
+  if (n === 2) { laneLevel(1); }
+  if (n === 3) { if (!await afw(500, tok)) return false; laneLevel(2); }
+  if (n === 4) {
+    laneLevel(2);
+    for (let mi = 0; mi < AF_MSGS.length; mi++) {
+      document.querySelector('#afm' + mi).classList.add('on');
+      const res = AF_LANES.map(l => PF.run(l.flow.compiled, AF_MSGS[mi].body, {}).result);
+      const done = await Promise.all(AF_LANES.map(async (l, i) => {
+        const ok = await runDot(i, tok, res[i]); if (!ok || tok !== af.tok) return false;
+        const v = $('#afl' + i + ' .vd'); v.textContent = res[i] ? '✓' : '✗'; v.className = 'vd ' + (res[i] ? 'ok' : 'ko');
+        if (res[i]) l.m++; else l.f++; laneCounts(); return true;
+      }));
+      if (done.includes(false)) return false;
+      if (!await afw(650, tok)) return false;
+    }
+  }
+  return afw(300, tok);
+}
+async function afGoto(n, chain) {
+  const tok = ++af.tok; af.playing = !!chain; $('#afPlay').textContent = chain ? '■ Stop' : '▶ Play all';
+  for (let i = n; i < AFSTEPS.length; i++) {
+    if (!await afRun(i, tok)) return;
+    if (!chain) break;
+    if (!await afw(900, tok)) return;
+  }
+  af.played = true; if (tok === af.tok) { af.playing = false; $('#afPlay').textContent = '▶ Replay'; }
+}
+$('#afSteps').innerHTML = AFSTEPS.map((s, i) => `<button class="pill" type="button" role="tab" data-i="${i}"><b>${i + 1}</b>${esc(s.t)}</button>`).join('');
+$('#afSteps').addEventListener('click', e => { const b = e.target.closest('.pill'); if (b) afGoto(+b.dataset.i, false); });
+$('#afPrev').addEventListener('click', () => afGoto(Math.max(0, af.cur - 1), false));
+$('#afNext').addEventListener('click', () => afGoto(Math.min(AFSTEPS.length - 1, af.cur + 1), false));
+$('#afPlay').addEventListener('click', () => { if (af.playing) { af.tok++; af.playing = false; $('#afPlay').textContent = '▶ Play all'; afFinal(); } else afGoto(0, true); });
+afFinal();
+if ('IntersectionObserver' in window && !REDUCED) {
+  const io3 = new IntersectionObserver(es => { if (es[0].isIntersecting && !af.played && !af.playing) { io3.disconnect(); afGoto(0, true); } }, { threshold: .4 });
+  io3.observe($('#af'));
+}
+
+/* ----- rollout simulation: one flow, 8 msg/s; invariant sent = processed + waiting, lost = 0 ----- */
+const PUB_RATE = 8, PROC_RATE = 10, DRAIN_RATE = 30, T_DOWN = 3, T_UP = 7, T_END = 13, DT = 0.1;
+let R, rollTimer = null, rollPlayed = false;
+function resetRoll() { R = { t: 0, sent: 0, done: 0, q: 0, cons: 0, accP: 0, accC: 0, peak: 0 }; document.querySelectorAll('#roll .rd').forEach(d => d.remove()); }
+function dot(track, dur, cls, then) {
+  if (REDUCED) { if (then) then(); return; }
+  const tr = $(track), d = document.createElement('i'); d.className = 'rd' + (cls ? ' ' + cls : ''); tr.appendChild(d);
+  const w = Math.max(0, tr.clientWidth - 10);
+  d.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${w}px)` }], { duration: dur, easing: 'linear', fill: 'forwards' })
+    .finished.then(() => { d.remove(); if (then) then(); }).catch(() => d.remove());
+}
+function stepRoll(live) {
+  R.t = Math.round((R.t + DT) * 100) / 100;
+  const down = R.t >= T_DOWN && R.t < T_UP;
+  if (R.t <= T_END) { R.accP += PUB_RATE * DT; while (R.accP >= 1) { R.accP -= 1; R.sent++; R.q++; if (live) dot('#rtA', 650); } }
+  if (!down) {
+    R.accC += (R.t >= T_UP && R.q > 2 ? DRAIN_RATE : PROC_RATE) * DT;
+    while (R.accC >= 1 && R.q > 0) {
+      R.accC -= 1; R.q--; R.done++;
+      const match = R.done % 5 < 2; if (match) R.cons++;
+      if (live) dot('#rtB', 260, '', match ? () => dot('#rtC', 420, 'ok') : null);
+    }
+    if (R.q === 0) R.accC = 0;
+  }
+  R.peak = Math.max(R.peak, R.q);
+}
+function renderRoll() {
+  const down = R.t >= T_DOWN && R.t < T_UP, phase = R.t < T_DOWN ? 0 : R.t < T_UP ? 1 : 2;
+  $('#rSent').textContent = R.sent; $('#rQ').textContent = R.q; $('#rDone').textContent = R.done; $('#rCons').textContent = R.cons;
+  $('#rBar').style.width = Math.min(100, R.q / 36 * 100) + '%';
+  $('#rQueueBox').classList.toggle('hold', down);
+  $('#rQk').textContent = down ? 'waiting, MI is restarting' : 'waiting in queue';
+  const st = $('#rSt'); st.textContent = down ? 'Restarting…' : 'Running'; st.classList.toggle('down', down);
+  $('#rVer').textContent = 'processed with filter v' + (R.t >= T_UP ? 2 : 1);
+  $('#rInv').innerHTML = `<span>sent <b>${R.sent}</b> = processed <b>${R.done}</b> + waiting <b>${R.q}</b></span><span>lost <b class="zero">0</b></span><span>publisher changes <b class="zero">0</b></span>`;
+  document.querySelectorAll('#rPhases li').forEach((li, i) => { li.classList.toggle('on', i === phase); li.classList.toggle('down', i === phase && li.classList.contains('d')); });
+}
+function playRoll(live) {
+  clearInterval(rollTimer); rollTimer = null; resetRoll(); renderRoll();
+  if (!live) { while (R.t < T_END + 1) stepRoll(false); renderRoll(); document.querySelectorAll('#rPhases li').forEach(li => li.classList.remove('on', 'down')); return; }
+  $('#rollPlay').textContent = '↻ Running…'; $('#rollPlay').disabled = true;
+  rollTimer = setInterval(() => {
+    stepRoll(true); renderRoll();
+    if (R.t >= T_END + 1) { clearInterval(rollTimer); rollTimer = null; $('#rollPlay').textContent = '▶ Replay rollout'; $('#rollPlay').disabled = false; }
+  }, DT * 1000);
+}
+$('#rollPlay').addEventListener('click', () => playRoll(true));
+playRoll(false);   // still frame at rest: the finished rollout
+if ('IntersectionObserver' in window) {
+  const io2 = new IntersectionObserver(es => { if (es[0].isIntersecting && !rollPlayed) { rollPlayed = true; io2.disconnect(); if (!REDUCED) playRoll(true); } }, { threshold: .5 });
+  io2.observe($('#roll'));
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && rollTimer) { clearInterval(rollTimer); rollTimer = null; playRoll(false); $('#rollPlay').textContent = '▶ Replay rollout'; $('#rollPlay').disabled = false; } });
+$('#ref').closest('section') && document.querySelectorAll('a[href="#ref"]').forEach(a => a.addEventListener('click', () => { $('#ref').open = true; }));
+
+})();
+</script>
+</body>
+</html>
